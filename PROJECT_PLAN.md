@@ -8,7 +8,7 @@
 > review, and all written chapters are the author's own work and live outside this
 > repository. Nothing here produces prose deliverables.
 >
-> **Last updated:** 2026-12-08 · **Current phase:** P2 — All four methods + charts
+> **Last updated:** 2026-12-08 · **Current phase:** P3 — LLM slice
 
 ---
 
@@ -69,7 +69,7 @@ Dates are targets. Fill in **Actual** when a phase's acceptance test passes.
 |---|---|---|---|---|
 | [x] | **P0** Walking skeleton | Dec 8–10 | 2026-12-08 | `uv run streamlit run app.py` shows a cost-plus price; `uv run pytest` green |
 | [x] | **P1** Real data + product picker | Dec 11–16 | 2026-12-08 | Loader runs twice with identical row counts; UI dropdown of real products shows price history + cost-plus on proxy cost with a "proxy" badge |
-| [ ] | **P2** All four methods + charts | Dec 17–23 | | UI shows a 4-row comparison table and a price-vs-competitors chart; ≥20 pricing tests |
+| [x] | **P2** All four methods + charts | Dec 17–23 | 2026-12-08 | UI shows a 4-row comparison table and a price-vs-competitors chart; ≥20 pricing tests |
 | | *Holiday break* | Dec 24–28 | | |
 | [ ] | **P3** LLM slice | Dec 29–Jan 2 | | Product selection returns a rendered structured recommendation; `test_service.py` passes **offline** |
 | [ ] | **P4** Groundedness + fail-closed | Jan 5–8 | | A tampered response with an invented price is caught, banner shown, retry tested; `llm_runs` populated |
@@ -100,40 +100,38 @@ exists and is reproducible, not to write about it.
 
 ## 3. Current Phase
 
-### P2 — All four methods + charts (Dec 17–23)
+### P3 — LLM slice (Dec 29 – Jan 2)
 
-**Goal:** the engine computes all four candidate prices and the UI compares them side by
-side against the competitor field.
+**Goal:** Claude selects one of the four candidate prices and justifies it, without
+computing anything.
 
-- [ ] `pricing.py` — `competitor_based(competitor_prices, position, delta_pct, unit_cost)`,
-      recording `competitors_distinct_from_ours` and warning when the anchor sits within 1%
-      of our current price (**Assumption 6** — circular in 47.8% of rows)
-- [ ] `app.py` — manual competitor price entry, mirroring the cost override (Assumption 6's
-      substantive mitigation)
-- [ ] `pricing.py` — `value_based(reference_price, our_score, competitor_avg_score, …)`
-- [ ] `pricing.py` — `dynamic(base_price, demand_index, sensitivity, bounds, …)`, recording
-      `trailing_periods` and degrading to a warning below `MIN_PERIODS_FOR_DYNAMIC`
-      (Assumption 5)
-- [ ] `queries.py` — demand index inputs (trailing qty window) and competitor score averages
-- [ ] `charts.py` — Plotly: price vs competitor field, and the four-method comparison
-- [ ] `app.py` — 4-row comparison table + competitor chart, low-confidence marking
-- [ ] `tests/test_pricing.py` — grow to ≥20 pricing tests with hand-computed values
+- [ ] `schemas.py` — `EngineOutput` (the four `PriceResult`s + product facts) and
+      `Recommendation` (method, price, justification, risks, confidence, `cited_numbers`)
+- [ ] `llm.py` — the prompt constant plus
+      `ChatAnthropic(...).with_structured_output(Recommendation)` at temperature 0
+- [ ] `service.py` — orchestrator: product + params → report bundle; writes `llm_runs`
+- [ ] `config.py` — call cap so a runaway loop cannot spend money
+- [ ] `app.py` — render the recommendation beside the deterministic table
+- [ ] `tests/test_service.py` — orchestration **offline** via a duck-typed `FakeLLM`
+- [ ] `.env` — obtain and set `ANTHROPIC_API_KEY` (§7, still outstanding)
 
 **Acceptance test**
 
 ```powershell
-uv run pytest                  # ≥20 pricing tests, all green
-uv run streamlit run app.py    # 4-row comparison table + competitor chart render
+uv run pytest                  # test_service.py green with no network access
+uv run streamlit run app.py    # a structured recommendation renders for a chosen product
 ```
 
-Each method must populate `PriceResult.inputs` with **every** number feeding its formula —
-the P4 groundedness checker builds its allow-set from that field, so an omission there
-becomes a false failure later.
+**Load the `claude-api` skill before writing `llm.py`** for current model IDs, structured
+output and caching syntax. Model comes from `MODEL_ID` (default `claude-opus-5`), never
+hardcoded at a call site.
 
-**Blockers:** none.
+The prompt must forbid arithmetic explicitly and require that every figure appear in
+`ENGINE_OUTPUT`. `cited_numbers` is what makes P4's check cheap — the model declares its
+own figures rather than the checker having to infer them from prose alone.
 
-**Next up (P3):** the LLM slice — `schemas.py`, `llm.py`, `service.py`. Needs
-`ANTHROPIC_API_KEY` in `.env` (§7).
+**Blocker:** `ANTHROPIC_API_KEY` is not yet set. P3 can be built and tested offline against
+`FakeLLM` without it, but the live path cannot be exercised until the key exists.
 
 ---
 
@@ -158,6 +156,10 @@ One line per decision, dated. Never delete an entry — supersede it.
 | 2026-12-08 | **Reversed:** one permanent `AppTest` smoke test added (`tests/test_app_smoke.py`) | Evidence beat the prior reasoning. A `DetachedInstanceError` in `app.py` passed all 22 unit tests and was caught only by `AppTest`. Scope stays narrow — does it run, does switching product survive — and costs 1.5s. Layout and chart internals remain manual |
 | 2026-12-08 | **Freight removed from the cost proxy** (supersedes the formula in the original plan) | Adding freight made 12 of 52 products (23%) show a cost above their own median selling price. `total_price = qty × unit_price` exactly, so freight is customer-paid, not cost of goods. Kept in `costs.freight_component` for reference. Locked by `test_cost_is_below_median_selling_price` |
 | 2026-12-08 | `expire_on_commit=False` on the sessionmaker | The app reads far more than it writes. Committing otherwise expires every loaded attribute, so reading an object after its session closed raises `DetachedInstanceError`. `app.py` additionally converts rows to plain values inside each session block |
+| 2026-12-08 | Chart palette: one data hue + a neutral context colour, validated in Python | The dataviz validator is JavaScript and **Node is not installed**, so its checks (lightness band, chroma floor, CVD ΔE, normal-vision floor, contrast) were ported and run against Streamlit's own surfaces. Both modes pass: CVD ΔE 15.9 vs target 8, normal ΔE 17.0+ vs floor 15, contrast ≥3.59. Eyeballing was not an option and guessing was not acceptable |
+| 2026-12-08 | `demand_index` excludes the latest period from its own baseline | Including it damps the very spike the index exists to detect. Baseline is the up-to-12 periods *before* the latest, and the window length ships in `PriceResult.inputs` |
+| 2026-12-08 | `width="stretch"` replaces `use_container_width=True` | Streamlit flags the latter for removal after 2025-12-31 — already past. Latent breakage on the next upgrade |
+| 2026-12-08 | Dropped `get_quantities()` from `queries.py` | `get_sales_history` already returns the rows, so a second query was dead weight once `app.py` extracted parallel typed lists |
 | 2026-12-08 | mypy widened from `pricing_dss` only to `pricing_dss` + `app.py` + `tests` | `app.py` was unchecked and had two real type errors. It is also where P1's `DetachedInstanceError` lived — the least-verified file in the project. Narrow type coverage was hiding defects in exactly the place they were occurring |
 | 2026-12-08 | `ruff format` added to the standing commands and the phase ritual | It was absent, so formatting drifted unnoticed until an audit caught it. Four checks now run before every commit |
 | 2026-12-08 | `queries.py` ships focused readers, not the planned `get_facts()` bundle | Built `list_products`, `get_product`, `get_sales_history`, `get_cost`, `get_latest_competitor_prices` — the functions P1's UI actually calls. A combined facts bundle has no consumer until the engine and LLM layers exist, so it waits for P2/P3 rather than being guessed at now |
@@ -406,6 +408,51 @@ claim was re-verified rather than taken on trust.
 
 **Metrics after audit:** 23 tests, 1.80s · ruff clean · 16 files formatted · mypy clean over
 12 files · 1 of 4 pricing methods · $0.00 spent.
+
+### P2 — All four methods + charts · 2026-12-08
+
+**Shipped:** `competitor_based`, `value_based` and `dynamic` in `pricing.py` plus a pure
+`demand_index` helper; `charts.py` with two Plotly figures; a rebuilt `app.py` with a
+sidebar of inputs, the four-method comparison chart, the competitor-field chart, a
+comparison table with confidence marking, and expanders for warnings, assumptions and raw
+engine inputs. Tests grew from 23 to **68**.
+
+**Both Assumption 6 mitigations are live and visibly working.** On `bed1` the competitor
+anchor is 39.24 and our price is 39.24, so the method emits *"within 1% of our own price,
+so this recommendation is close to circular"* and the table marks it low confidence. The
+sidebar accepts manual competitor prices, verified end to end.
+
+**Charts follow a validated palette.** One data hue plus a neutral for context marks (the
+emphasis pattern — nominal categories never get a value-ramp). The skill's JS validator
+could not run (**no Node on this machine**), so its checks were ported to Python and run:
+CVD ΔE 15.9 against a target of 8, normal-vision ΔE 17.8 light / 17.0 dark against a floor
+of 15, contrast ≥3.59 in both modes against Streamlit's own surfaces. Dark steps are chosen
+for the dark surface, not flipped.
+
+**Three defects found and fixed**
+
+1. **`st.plotly_chart(use_container_width=True)` is past its removal date** — Streamlit
+   warns it goes after 2025-12-31, and today is 2026-12-08. Replaced with `width="stretch"`
+   in all three call sites. This would have broken on the next Streamlit upgrade.
+2. **The same `dict[str, object]` type bug as P1, in a new place.** `history` mixed `date`,
+   `float` and `int` in one dict, so `current_price` was `object` and nine mypy errors
+   cascaded from it — including two that *looked* like Plotly stub imprecision. Fixed at the
+   root with parallel typed lists; all nine went away. Worth remembering: two separate
+   defects in `app.py` have now had the same cause.
+3. **A PowerShell bulk replace corrupted UTF-8**, turning `·` into `Â·`. Caught by reading
+   the file back. Lesson: use the editor, not shell text substitution, on source files.
+
+**One non-finding worth recording.** The competitor override first appeared to do nothing —
+changing one of three competitor prices left the recommendation unmoved. That is the median
+being robust to a single outlier, which is *why* the method uses a median. Verified properly:
+one change holds the anchor, two changes move it, three move it and trip the cost floor. The
+test was wrong, not the code.
+
+**Slipped:** nothing. P2 landed inside the P0/P1 buffer, so all of Dec 9–23 is now spare
+against a P3 that is blocked on an API key.
+
+**Metrics:** 68 tests, 2.58s · ruff + format + mypy clean over 14 files · 4 of 4 pricing
+methods · 0 LLM calls · $0.00 spent.
 
 ---
 

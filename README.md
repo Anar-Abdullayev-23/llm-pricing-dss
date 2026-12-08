@@ -30,12 +30,15 @@ from <https://docs.astral.sh/uv/> if it is missing.
 The test suite deliberately does not cover the Streamlit layer. Walk this instead:
 
 - [ ] The app loads without an error banner
-- [ ] Changing the unit cost or markup updates the price immediately
-- [ ] Setting a markup of 0 makes the price equal the unit cost
-- [ ] Any price derived from the cost proxy shows the "derived proxy" badge *(P1+)*
-- [ ] The product dropdown lists real products from the database *(P1+)*
-- [ ] All four methods appear in the comparison table *(P2+)*
-- [ ] The competitor comparison chart renders *(P2+)*
+- [ ] The product dropdown lists 52 real products from the database
+- [ ] Changing a sidebar parameter updates the affected prices immediately
+- [ ] Setting a cost-plus markup of 0 makes that price equal the unit cost
+- [ ] The sidebar shows the cost proxy's derivation, and overriding it moves only cost-plus
+- [ ] All four methods appear in the comparison table with a `vs current` column
+- [ ] Both charts render: four-method comparison and the competitor field
+- [ ] On `bed1`, the competitor method is marked low confidence with a circularity warning
+- [ ] Overriding two or more competitor prices moves the competitor recommendation
+- [ ] The charts stay legible in both light and dark theme
 - [ ] The recommendation names one of the four methods and cites only engine numbers *(P3+)*
 - [ ] A response containing an invented number shows the "narrative withheld" banner *(P4+)*
 

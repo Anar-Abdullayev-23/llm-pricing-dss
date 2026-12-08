@@ -30,8 +30,31 @@ def test_app_runs_and_survives_switching_product():
     app = AppTest.from_file(str(PROJECT_ROOT / "app.py"), default_timeout=60).run()
     assert not app.exception
     assert len(app.selectbox[0].options) > 1
-    assert app.metric, "no price was rendered"
+
+    table = app.dataframe[0].value
+    assert len(table) == 4, "expected one row per pricing method"
+    assert (table["Price"] > 0).all()
 
     app.selectbox[0].set_value(app.selectbox[0].options[-1]).run()
     assert not app.exception
-    assert app.metric
+    assert len(app.dataframe[0].value) == 4
+
+
+@pytest.mark.skipif(
+    not database_exists(),
+    reason="no database; run: uv run python -m pricing_dss.load_data",
+)
+def test_overrides_change_the_recommended_prices():
+    from streamlit.testing.v1 import AppTest
+
+    app = AppTest.from_file(str(PROJECT_ROOT / "app.py"), default_timeout=60).run()
+    before = app.dataframe[0].value.set_index("Method")["Price"].to_dict()
+
+    # Sidebar checkbox 0 is the unit-cost override.
+    app.checkbox[0].set_value(True).run()
+    app.number_input[0].set_value(500.0).run()
+    assert not app.exception
+
+    after = app.dataframe[0].value.set_index("Method")["Price"].to_dict()
+    assert after["Cost-plus"] != before["Cost-plus"], "cost override had no effect"
+    assert after["Competitor"] == before["Competitor"], "cost must not move competitor pricing"
