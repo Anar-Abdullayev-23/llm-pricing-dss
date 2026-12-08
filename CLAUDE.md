@@ -67,11 +67,15 @@ models for the LLM boundary), `charts.py` (Plotly figures).
 ```powershell
 uv sync                                        # install / lock dependencies
 uv run pytest                                  # full offline suite
-uv run ruff check . ; uv run mypy pricing_dss  # lint + types
+uv run ruff format . ; uv run ruff check .     # format, then lint
+uv run mypy                                    # types over pricing_dss, app.py and tests
 uv run python -m pricing_dss.load_data         # rebuild DB from CSV (idempotent)
 uv run streamlit run app.py                    # the DSS itself
 uv run python evaluation/run_eval.py           # metrics CSV + figures
 ```
+
+Run all four checks before committing. `ruff format` is part of the set — skipping it lets
+formatting drift until a later run produces a noisy unrelated diff.
 
 Always `uv run ...` — there is no activated virtualenv and no `python` on PATH.
 

@@ -127,7 +127,54 @@ window length converts a hidden weakness into a stated one.
 
 ---
 
-## 6. Minor data handling notes
+## 6. "Competitors" are other products in the same category, not rival listings
+
+**Found during the post-P1 audit. This is the most consequential data limitation after the
+cost proxy, and it was not anticipated in the original design.**
+
+`comp_1`, `comp_2` and `comp_3` look like competitor prices for the same product. They are
+not. The evidence:
+
+| Check | Result |
+|---|---|
+| Distinct competitor values that are also *some product's own price* | **100%** |
+| …and within the same category | **100%** |
+| Distinct competitor values across 2028 cells | only **191** |
+| `comp_2` exactly equals our own `unit_price` | **46.9%** of rows |
+| Median-of-3 anchor exactly equals our own price | **47.8%** of rows |
+| Rows where all three competitors equal our own price | **16.4%** |
+| Rows where at least one competitor differs | 83.6% |
+
+So for each product-month the dataset appears to sample three prices from the pool of other
+products **in the same category** — sometimes including the product itself. The 349.90
+health item whose "competitor median" is 58.99 is not being undercut by 83%; it is being
+compared to a different product.
+
+**What this means for `competitor_based` pricing.** The method computes correctly, but what
+it measures is *"price relative to other products in my category"*, not *"price relative to
+rivals selling the same thing"*. Those are materially different claims, and only the first
+is supported here. Two concrete consequences:
+
+- For roughly half the rows the anchor **is** our own price, making the method circular and
+  uninformative — the same failure mode as the cost proxy.
+- For 20 of 52 products the per-product median anchor sits within 1% of our own median
+  price; for the rest the gap ranges from −83% to +146%, which is implausible as same-product
+  competition and is better read as category price dispersion.
+
+**How the code contains it.**
+
+1. `competitor_based` records `competitors_distinct_from_ours` in `PriceResult.inputs`, so
+   every result carries the strength of its own evidence.
+2. When the anchor lands within 1% of our current price the method emits a **warning** that
+   the comparison is uninformative, and the UI marks it low-confidence.
+3. Its `assumptions` field states the category-peer interpretation in plain words.
+4. The UI accepts **manual competitor prices**, mirroring the cost override. As with cost,
+   this is the substantive mitigation: a real SME entering real rival prices gets a real
+   answer. The dataset demonstrates the mechanism, not the market.
+
+---
+
+## 7. Minor data handling notes
 
 - **Date format is `DD-MM-YYYY`** (e.g. `01-05-2017`), always the first of a month. Parsed
   with `dayfirst=True`; the default parse silently reads months as days for days ≤ 12.

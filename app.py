@@ -35,16 +35,10 @@ with get_session() as session:
         for h in get_sales_history(session, product_id)
     ]
     cost_row = get_cost(session, product_id)
-    cost = (
-        None
-        if cost_row is None
-        else {
-            "unit_cost": cost_row.unit_cost,
-            "source": cost_row.cost_source,
-            "margin": cost_row.assumed_margin,
-            "freight": cost_row.freight_component,
-        }
-    )
+    proxy_cost = cost_row.unit_cost if cost_row else 0.0
+    cost_source = cost_row.cost_source if cost_row else "none"
+    assumed_margin = cost_row.assumed_margin if cost_row else 0.0
+    freight_component = cost_row.freight_component if cost_row else 0.0
 
 st.subheader("Price history")
 frame = pd.DataFrame(history).set_index("period")
@@ -55,12 +49,11 @@ st.caption(
 )
 
 st.subheader("Cost")
-proxy_cost = cost["unit_cost"] if cost else 0.0
 
-if cost and cost["source"] == "proxy_v1":
+if cost_source == "proxy_v1":
     st.warning(
         f"**Derived proxy** - this dataset has no cost column. Unit cost {proxy_cost:.2f} is "
-        f"median(price) x (1 - {cost['margin']:.2f}). Freight ({cost['freight']:.2f}) is "
+        f"median(price) x (1 - {assumed_margin:.2f}). Freight ({freight_component:.2f}) is "
         f"customer-paid and excluded. Because this is a fixed fraction of price it carries no "
         f"independent cost information - override it below to use a real figure. "
         f"See data/ASSUMPTIONS.md.",
@@ -68,10 +61,10 @@ if cost and cost["source"] == "proxy_v1":
     )
 
 if st.checkbox("Enter my own unit cost instead"):
-    unit_cost = st.number_input("Unit cost", min_value=0.0, value=float(proxy_cost), step=1.0)
+    unit_cost = st.number_input("Unit cost", min_value=0.0, value=proxy_cost, step=1.0)
     cost_label = "your figure"
 else:
-    unit_cost = float(proxy_cost)
+    unit_cost = proxy_cost
     cost_label = "derived proxy"
 
 markup_pct = st.slider("Markup", min_value=0.0, max_value=2.0, value=0.35, step=0.05)

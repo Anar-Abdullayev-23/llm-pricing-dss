@@ -88,7 +88,8 @@ At the end of every phase, before starting the next:
 
 1. Update this file: tick the phase, fill in **Actual**, add a progress report (§6), log any
    decision (§4), record new TODOs (§7).
-2. Run the full check: `uv run pytest ; uv run ruff check . ; uv run mypy pricing_dss`.
+2. Run the full check — all four, in this order:
+   `uv run pytest ; uv run ruff format . ; uv run ruff check . ; uv run mypy`
 3. Commit.
 
 Every phase leaves a runnable system and a metric snapshot in §6. Those snapshots are the
@@ -104,7 +105,11 @@ exists and is reproducible, not to write about it.
 **Goal:** the engine computes all four candidate prices and the UI compares them side by
 side against the competitor field.
 
-- [ ] `pricing.py` — `competitor_based(competitor_prices, position, delta_pct, unit_cost)`
+- [ ] `pricing.py` — `competitor_based(competitor_prices, position, delta_pct, unit_cost)`,
+      recording `competitors_distinct_from_ours` and warning when the anchor sits within 1%
+      of our current price (**Assumption 6** — circular in 47.8% of rows)
+- [ ] `app.py` — manual competitor price entry, mirroring the cost override (Assumption 6's
+      substantive mitigation)
 - [ ] `pricing.py` — `value_based(reference_price, our_score, competitor_avg_score, …)`
 - [ ] `pricing.py` — `dynamic(base_price, demand_index, sensitivity, bounds, …)`, recording
       `trailing_periods` and degrading to a warning below `MIN_PERIODS_FOR_DYNAMIC`
@@ -153,6 +158,8 @@ One line per decision, dated. Never delete an entry — supersede it.
 | 2026-12-08 | **Reversed:** one permanent `AppTest` smoke test added (`tests/test_app_smoke.py`) | Evidence beat the prior reasoning. A `DetachedInstanceError` in `app.py` passed all 22 unit tests and was caught only by `AppTest`. Scope stays narrow — does it run, does switching product survive — and costs 1.5s. Layout and chart internals remain manual |
 | 2026-12-08 | **Freight removed from the cost proxy** (supersedes the formula in the original plan) | Adding freight made 12 of 52 products (23%) show a cost above their own median selling price. `total_price = qty × unit_price` exactly, so freight is customer-paid, not cost of goods. Kept in `costs.freight_component` for reference. Locked by `test_cost_is_below_median_selling_price` |
 | 2026-12-08 | `expire_on_commit=False` on the sessionmaker | The app reads far more than it writes. Committing otherwise expires every loaded attribute, so reading an object after its session closed raises `DetachedInstanceError`. `app.py` additionally converts rows to plain values inside each session block |
+| 2026-12-08 | mypy widened from `pricing_dss` only to `pricing_dss` + `app.py` + `tests` | `app.py` was unchecked and had two real type errors. It is also where P1's `DetachedInstanceError` lived — the least-verified file in the project. Narrow type coverage was hiding defects in exactly the place they were occurring |
+| 2026-12-08 | `ruff format` added to the standing commands and the phase ritual | It was absent, so formatting drifted unnoticed until an audit caught it. Four checks now run before every commit |
 | 2026-12-08 | `queries.py` ships focused readers, not the planned `get_facts()` bundle | Built `list_products`, `get_product`, `get_sales_history`, `get_cost`, `get_latest_competitor_prices` — the functions P1's UI actually calls. A combined facts bundle has no consumer until the engine and LLM layers exist, so it waits for P2/P3 rather than being guessed at now |
 
 ### Deliberately omitted — and why
@@ -254,6 +261,27 @@ Three things make this defensible rather than a hole:
    recommended price and the selected method move. The repo produces that table as data;
    what it means is the author's to argue.
 
+### ⚠️ Assumption 6 — "competitors" are category peers, not rival listings *(found in the post-P1 audit)*
+
+`comp_1/2/3` are not competitor prices for the same product. **100% of distinct competitor
+values are also some other product's own price within the same category**, drawn from a pool
+of only 191 distinct values across 2028 cells. The dataset samples three category peers per
+product-month — sometimes including the product itself.
+
+Consequences for `competitor_based`, which P2 implements:
+
+- The median-of-3 anchor **exactly equals our own price in 47.8% of rows**; all three
+  competitors equal our price in 16.4%. For those, the method is circular and uninformative
+  — the same failure mode as the cost proxy.
+- Where the anchor does differ, the gap runs from −83% to +146%. That is category price
+  dispersion, not same-product competition.
+- 83.6% of rows have at least one differing competitor, so the method is usable; the
+  *interpretation* is what must be stated correctly.
+
+P2 contains this by recording `competitors_distinct_from_ours` in `PriceResult.inputs`,
+warning when the anchor is within 1% of our current price, and accepting manual competitor
+prices in the UI, mirroring the cost override. See `data/ASSUMPTIONS.md` #6.
+
 ### Assumption 2 — value-based pricing uses perceived quality, not willingness to pay
 
 `value_based` compares our `product_score` against competitor scores. That is a
@@ -333,6 +361,52 @@ history chart, cost-plus on the proxy with a visible badge and a working cost ov
 
 **Metrics:** 23 tests, 1.81s total · 1 of 4 pricing methods · 0 LLM calls · $0.00 spent.
 
+### Post-P1 audit · 2026-12-08
+
+A full review before starting P2: clean-state rebuild, whole suite, lint, format, types,
+end-to-end arithmetic against real rows, referential integrity, and a dialect-neutrality
+check. **Verdict: the project is where the plan says it is.** Every P0 and P1 acceptance
+claim was re-verified rather than taken on trust.
+
+**Confirmed working**
+
+- Clean rebuild from a deleted database reproduces exact row counts, twice over.
+- Cost proxy arithmetic verified by hand against three products (`bed1`, `garden1`,
+  `watches8`) — medians, costs and cost-plus prices all match.
+- `cost_plus` is deterministic across 100 calls; every number in its `formula` string is
+  reconstructible from `inputs` + output, which is what P4's groundedness check needs.
+- Zero orphan rows across `sales_history`, `competitor_prices`, `costs`.
+- No SQLite-specific SQL anywhere — the only `sqlite` mentions are the overridable default
+  connection string and a docstring, so the P6 Postgres swap holds structurally.
+
+**Three defects found and fixed**
+
+1. **`app.py` was never type-checked.** `[tool.mypy]` covered only `pricing_dss`, and
+   `app.py` had two real type errors (a dict of mixed `float`/`str` values collapsing to
+   `object`). Fixed by extracting plain scalars, and mypy now covers `pricing_dss`, `app.py`
+   **and** `tests` — 12 files instead of 2. Notably, `app.py` is also where P1's
+   `DetachedInstanceError` lived: it was the least-verified file in the project, twice over.
+2. **Formatting had drifted** — `ruff format` was missing from the standing commands, so it
+   was never run. Added to the commands and the phase ritual; one file reformatted.
+3. **Assumption 6 discovered** (see §5): `comp_1/2/3` are category peers, not rival
+   listings. This materially changes what `competitor_based` can claim and is the second
+   circular-input problem after the cost proxy. Documented, with P2 mitigations added to the
+   phase checklist.
+
+**Observations carried into P2**
+
+- 19 of 52 products have fewer than 12 periods, so Assumption 5's partial trailing window
+  affects 37% of the catalogue — not an edge case.
+- No product has fewer than 3 periods, so `MIN_PERIODS_FOR_DYNAMIC` will never trigger on
+  this dataset. The guard stays as a correctness invariant for other data, but it buys
+  nothing here and should not be cited as a mitigation that is actually doing work.
+- Both headline limitations now share one mitigation: **user overrides**. Cost override
+  exists; competitor override is a P2 task. That pairing is the honest answer to "your
+  inputs are derived from your outputs."
+
+**Metrics after audit:** 23 tests, 1.80s · ruff clean · 16 files formatted · mypy clean over
+12 files · 1 of 4 pricing methods · $0.00 spent.
+
 ---
 
 ## 7. Open TODOs and Parked Items
@@ -388,7 +462,8 @@ a clear seam beats a half-finished one.
 ```powershell
 uv sync                                        # install / lock dependencies
 uv run pytest                                  # full offline suite
-uv run ruff check . ; uv run mypy pricing_dss  # lint + types
+uv run ruff format . ; uv run ruff check .     # format, then lint
+uv run mypy                                    # types over pricing_dss, app.py and tests
 uv run python -m pricing_dss.load_data         # rebuild DB from CSV (P1+, idempotent)
 uv run streamlit run app.py                    # the DSS itself
 uv run python evaluation/run_eval.py           # metrics CSV + figures (P5+)

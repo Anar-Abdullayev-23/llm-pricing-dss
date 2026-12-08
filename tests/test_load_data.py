@@ -92,8 +92,11 @@ def test_freight_is_recorded_but_not_in_the_cost(raw: pd.DataFrame, costs: pd.Da
 
 
 def test_loading_twice_gives_identical_counts(
-    tmp_path, products: pd.DataFrame, sales: pd.DataFrame,
-    competitors: pd.DataFrame, costs: pd.DataFrame,
+    tmp_path,
+    products: pd.DataFrame,
+    sales: pd.DataFrame,
+    competitors: pd.DataFrame,
+    costs: pd.DataFrame,
 ):
     engine = create_engine(f"sqlite:///{tmp_path / 'idempotency.db'}")
     frames = {
