@@ -4,7 +4,11 @@
 > working session and update it at the end of every phase. If something is not written
 > here, it did not happen.
 >
-> **Last updated:** 2026-12-08 · **Current phase:** P0 — Walking skeleton
+> **Scope:** this repo is a **software project only**. The thesis document, literature
+> review, and all written chapters are the author's own work and live outside this
+> repository. Nothing here produces prose deliverables.
+>
+> **Last updated:** 2026-12-08 · **Current phase:** P1 — Real data + product picker
 
 ---
 
@@ -41,14 +45,19 @@ built a trustworthy LLM system."
 
 ### Objectives (from the approved outline)
 
+Only the objectives this repository can satisfy in software are tracked here.
+
 | ID | Objective | Delivered by |
 |---|---|---|
-| O1 | Review literature on SME pricing, DSS, and LLMs in business analytics | P7 |
+| O1 | Review literature on SME pricing, DSS, and LLMs in business analytics | — *author, outside this repo* |
 | O2 | Design a relational schema and populate it from a public dataset | P1 |
 | O3 | Implement four pricing methods as deterministic, unit-tested functions | P0, P2 |
 | O4 | Use LangChain + Claude for structured, justified recommendations | P3, P4 |
 | O5 | Integrate behind a Streamlit interface with supporting charts | P0, P2, P3 |
-| O6 | Evaluate correctness, quality, usability, latency, cost | P5, P6 |
+| O6 | Produce the evaluation evidence: correctness, quality, latency, cost | P5, P6 |
+
+O6 here means **generating the numbers** — test results, metrics CSVs, figures. Interpreting
+and writing them up is the author's job.
 
 ---
 
@@ -66,58 +75,62 @@ Dates are targets. Fill in **Actual** when a phase's acceptance test passes.
 | [ ] | **P4** Groundedness + fail-closed | Jan 5–8 | | A tampered response with an invented price is caught, banner shown, retry tested; `llm_runs` populated |
 | [ ] | **P5** Evaluation harness | Jan 9–14 | | `run_eval.py` writes a CSV with latency, tokens, USD cost, groundedness per case; saves 3 figures |
 | [ ] | **P6** Hardening + Postgres + usability | Jan 15–20 | | `DATABASE_URL` is the only change needed for Postgres; README reproduces from clean clone; 5 testers complete a task list |
-| [ ] | **P7** Write-up buffer | Jan 21–30 | | All chapters drafted; figures regenerated from code |
 
-**Supervisor demos:** after **P2** (engine + charts, no LLM) and after **P5** (full system + numbers).
+Software work ends at **P6 (Jan 20)**. The remaining time before the deadline is the
+author's, for writing — outside this repo.
 
-### The per-phase ritual — non-negotiable, 30–60 minutes
+**Demo-ready checkpoints:** after **P2** (engine + charts, no LLM) and after **P5** (full
+system + numbers). Both are good moments to show the supervisor a running system.
+
+### The per-phase ritual — non-negotiable, ~15 minutes
 
 At the end of every phase, before starting the next:
 
-1. Write the matching chapter stub in `thesis/chapters/`.
-2. Update this file: tick the phase, fill in **Actual**, add a progress report (§6), log any
+1. Update this file: tick the phase, fill in **Actual**, add a progress report (§6), log any
    decision (§4), record new TODOs (§7).
+2. Run the full check: `uv run pytest ; uv run ruff check . ; uv run mypy pricing_dss`.
 3. Commit.
 
-The write-up is the thing most likely to sink this project. The ritual is what prevents it.
+Every phase leaves a runnable system and a metric snapshot in §6. Those snapshots are the
+raw material the author later writes from — the repo's job is to make sure the evidence
+exists and is reproducible, not to write about it.
 
 ---
 
 ## 3. Current Phase
 
-### P0 — Walking skeleton (Dec 8–10)
+### P1 — Real data + product picker (Dec 11–16)
 
-**Goal:** prove the toolchain works end to end before any complexity exists.
+**Goal:** replace the hardcoded product in `app.py` with real products read from a database
+built reproducibly from the CSV.
 
-- [x] `pyproject.toml` with all runtime and dev dependencies
-- [x] `pricing_dss/pricing.py` — `PriceResult`, `floor_guard`, `cost_plus`
-- [x] `tests/test_pricing.py` — 9 tests
-- [x] `app.py` — Streamlit UI, hardcoded product, cost-plus only
-- [x] `PROJECT_PLAN.md`, `CLAUDE.md`, `README.md`, `.gitignore`
-- [x] `git init` + first commit (`8b6793e`)
-- [x] `uv sync` — Python 3.12.13, 77 packages locked in `uv.lock`
-- [x] Both acceptance commands pass
+- [x] Dataset in place at `data/raw/retail_price.csv` (see §5 — profiled and verified)
+- [x] Column names verified against the §5 schema — **all assumed columns exist**
+- [ ] `pricing_dss/models.py` — the five SQLAlchemy tables from §5
+- [ ] `pricing_dss/database.py` — engine, `SessionLocal`, `create_all()`, `get_session()`
+- [ ] `pricing_dss/config.py` — env vars + the per-category margin table
+- [ ] `pricing_dss/load_data.py` — CSV → SQLite ETL: competitor unpivot + cost proxy
+- [ ] `data/ASSUMPTIONS.md` — the cost proxy and the other three assumptions, written out
+- [ ] `pricing_dss/queries.py` — `list_products()`, `get_facts()`
+- [ ] `app.py` — real product dropdown, price history, cost-plus on proxy cost + proxy badge
+- [ ] `tests/test_load_data.py` — row counts, 3 competitor rows per product-month, no null
+      costs, idempotent re-run
 
-**Acceptance test — PASSED 2026-12-08**
+**Acceptance test**
 
 ```powershell
-uv run pytest                  # 9 passed in 0.02s
-uv run ruff check .            # All checks passed
-uv run mypy pricing_dss        # no issues in 2 source files
-uv run streamlit run app.py    # renders; price tracks the slider
+uv run python -m pricing_dss.load_data   # run twice; identical row counts both times
+uv run pytest                            # all green
+uv run streamlit run app.py              # dropdown of 52 real products, proxy badge visible
 ```
 
-UI verified via `streamlit.testing.v1.AppTest`: no exception on load,
-40.00 x 1.35 = 54.00, markup 0 gives price equal to cost, cost 0 gives 0.00.
-That covers the first three items of the README manual checklist.
+Expected row counts from the profile in §5: `products` 52, `sales_history` 676,
+`competitor_prices` 2028 (676 × 3), `costs` 52.
 
 **Blockers:** none.
 
-**Next up (P1):** download the Kaggle *Retail Price Optimization* dataset to
-`data/raw/retail_price.csv`, then write `models.py`, `database.py`, `load_data.py`,
-`queries.py`. **First task of P1 is to verify the actual column names** against §5 — the
-schema below is written from the dataset's documented shape and must be confirmed, not
-assumed.
+**Next up (P2):** the remaining three pricing methods + the comparison table and
+competitor chart.
 
 ---
 
@@ -134,6 +147,11 @@ One line per decision, dated. Never delete an entry — supersede it.
 | 2026-12-08 | Docker deferred to an optional appendix | `uv.lock` + pinned Python already delivers reproducibility |
 | 2026-12-08 | LLM model via `MODEL_ID` env var, default `claude-opus-5` | Makes model choice a measurable O6 variable rather than a code change; the outline's own risk section permits a cheaper model during development |
 | 2026-12-08 | All dependencies installed up front rather than per phase | One `uv sync`; avoids repeated environment friction for a beginner |
+| 2026-12-08 | **This repo is software only.** No thesis chapters, literature review tasks, or prose deliverables are produced here | The author writes the thesis themselves; it is solely their responsibility. The repo's job is to build, test, and make the software work, and to emit reproducible evidence |
+| 2026-12-08 | Software work ends at P6 (Jan 20); P7 "write-up buffer" removed as a phase | Writing is out of scope. Remaining calendar time belongs to the author |
+| 2026-12-08 | Ignore the earlier `../Thesis Project/` implementation (June 2026, ~700 lines, not in git) | Superseded. Starting clean in `THESIS` avoids inheriting an unreviewed, untested, abandoned structure. Nothing from it is referenced or ported |
+| 2026-12-08 | Dataset file is CSV despite a `.xls` extension; stored as `data/raw/retail_price.csv` | Byte inspection shows plain comma-separated text, not an Excel container. Correcting the extension avoids needing an Excel reader and avoids misleading future readers |
+| 2026-12-08 | No permanent `AppTest` test for the Streamlit UI | Consistent with the testing approach: UI is covered by the README manual checklist. `AppTest` stays a one-off acceptance check run by hand at phase end, not suite weight |
 
 ### Deliberately omitted — and why
 
@@ -155,6 +173,34 @@ These are **choices**, not oversights. Be ready to defend each at the viva.
 
 > **Full assumption detail lives in `data/ASSUMPTIONS.md` (created in P1).** This section is
 > the summary.
+
+### Dataset profile — verified 2026-12-08
+
+`data/raw/retail_price.csv` · 121 KB · committed for reproducibility.
+
+| Property | Value |
+|---|---|
+| Rows × columns | 676 × 30 |
+| Unique products | 52 |
+| Categories | 9 (`bed_bath_table`, `computers_accessories`, `consoles_games`, `cool_stuff`, `furniture_decor`, `garden_tools`, `health_beauty`, `perfumery`, `watches_gifts`) |
+| Period coverage | 2017-01-01 → 2018-08-01, 20 distinct months |
+| Rows per product | min 5 · median 13 · max 20 |
+| `unit_price` | min 19.90 · median 89.90 · max 364.00 |
+| Nulls | **none, in any column** |
+| Duplicate `(product_id, month_year)` | **none** — the unique constraint is safe |
+
+**Date format is `DD-MM-YYYY`** (e.g. `01-05-2017`), always the first of the month. Parse
+with `dayfirst=True`; a default parse silently misreads months as days.
+
+**Column mapping confirmed.** Every column the schema below assumed is present:
+`product_id`, `product_category_name`, `month_year`, `qty`, `total_price`, `freight_price`,
+`unit_price`, `product_photos_qty`, `product_weight_g`, `product_score`, `customers`,
+`holiday`, `volume`, `lag_price`, `comp_1/2/3`, `ps1/2/3` (competitor scores), `fp1/2/3`
+(competitor freight).
+
+Unused extras, ignored deliberately: `product_name_lenght`, `product_description_lenght`
+(the dataset's own misspelling), `weekday`, `weekend`, `month`, `year`, and `s` — `s` is
+undocumented upstream, so it is left out rather than guessed at.
 
 Five tables. Competitor data is **unpivoted** from wide (`comp_1..3`) to tidy rows, which
 makes "median competitor price" a one-line aggregate and makes a fourth competitor a data
@@ -190,21 +236,37 @@ Three things make this defensible rather than a hole:
    prints a "derived proxy" badge**. No cost-derived number ever appears unlabelled.
 2. The UI exposes a numeric **cost override** (`cost_source='user_override'`), demonstrating
    the system is cost-source-agnostic and would accept a real SME's figures.
-3. The evaluation chapter includes a **margin sensitivity table**: recompute every
-   recommendation at `assumed_margin ∈ {0.25, 0.35, 0.45}` and report how far the
-   recommended price and the selected method move.
+3. `evaluation/run_eval.py` emits a **margin sensitivity table**: it recomputes every
+   recommendation at `assumed_margin ∈ {0.25, 0.35, 0.45}` and writes how far the
+   recommended price and the selected method move. The repo produces that table as data;
+   what it means is the author's to argue.
 
 ### Assumption 2 — value-based pricing uses perceived quality, not willingness to pay
 
 `value_based` compares our `product_score` against competitor scores. That is a
 **perceived-quality proxy**. True value-based pricing needs willingness-to-pay or elasticity
-data, which this dataset does not contain and which is explicitly out of scope. State this
-plainly in the thesis; do not overclaim.
+data, which this dataset does not contain and which is explicitly out of scope. The code
+reflects this honestly: the method's `assumptions` field says so in plain words, so the
+limitation travels with every result rather than living only in documentation.
 
 ### Assumption 3 — dynamic pricing omits inventory pressure
 
 `dynamic` uses a demand index derived from quantity sold. Real dynamic pricing also responds
 to stock levels, which are not in the dataset. Omitted and documented rather than faked.
+
+### Assumption 5 — thin price history for some products *(found during the P1 profile)*
+
+The demand index is `qty_last_period / median(qty_trailing_12)`, but **the shortest product
+history in this dataset is 5 months**, not 12. Two consequences, both handled explicitly
+rather than silently:
+
+- The trailing window uses *whatever periods exist* up to 12, and the actual window length
+  is recorded in `PriceResult.inputs` as `trailing_periods` so it is visible and auditable.
+- Below a minimum of 3 periods the demand index is not meaningful. `dynamic` then returns a
+  warning rather than a confident price, and the UI marks the method as low-confidence.
+
+This matters because a demand index computed from 2 points is noise wearing the costume of a
+signal. Reporting the window length turns a hidden weakness into a stated limitation.
 
 ### Assumption 4 — the dataset is Brazilian e-commerce, not a European SME
 
@@ -238,32 +300,32 @@ overrun.
 
 ### Active
 
-- [ ] **P1 first task:** download the dataset and **verify actual column names** against §5
-- [ ] Find and cite real sources for the per-category gross-margin benchmarks (§5,
-      Assumption 1) — currently a placeholder 0.35
+- [ ] **Author decision needed:** the per-category gross-margin values behind the cost proxy
+      (§5, Assumption 1) are a placeholder `0.35` across the board. Real per-category
+      figures, with a citable source, would materially strengthen the sensitivity analysis.
+      Until then the proxy is defensible but generic
 - [ ] Obtain an `ANTHROPIC_API_KEY` and put it in `.env` — needed before P3 starts Dec 29
-- [ ] Decide whether to commit a one-line `AppTest` smoke test for `app.py`. It caught
-      nothing today but would catch "the app crashes on load", runs offline in
-      milliseconds, and does not touch Plotly internals or widget layout. Currently the UI
-      is manual-checklist only (see §4 decision on not testing the UI)
-- [ ] Git identity is set **repo-local** to Anar Abdullayev
-      &lt;abdullayevanar2311@gmail.com&gt;. Change it with `git config user.name` / `user.email`
-      if the thesis should be committed under a university address
+- [x] Dataset downloaded, profiled, and verified against the schema (§5)
+- [x] Git identity set **repo-local**: Anar Abdullayev &lt;anarabdullayev222@gmail.com&gt;
+- [x] Decided against a permanent `AppTest` UI test (§4)
 
 ### Parked — out of scope, deliberately not implemented
 
 These have a visible home here so scope creep has somewhere to go that is not the codebase.
-Each gets a paragraph in the thesis's Future Work chapter and **zero lines of code**.
+**Zero lines of code for any of them.**
 
-- Natural-language-to-SQL querying agent over the database
-- Retrieval-augmented generation over pricing literature
-- What-if / price-elasticity simulation and demand forecasting
-- Multi-tenant deployment, authentication, production hardening
-- Real-time competitor scraping or live market feeds
+| Parked item | Where it would attach if ever built |
+|---|---|
+| Natural-language-to-SQL querying agent | A new module beside `queries.py`, same session dependency |
+| Retrieval-augmented generation over pricing literature | A retriever feeding extra context into `llm.py`'s prompt |
+| What-if / price-elasticity simulation | A new pure function in `pricing.py` returning `PriceResult` |
+| Demand forecasting | Replaces the demand index input to `dynamic` |
+| Multi-tenant deployment, authentication | Wraps `app.py`; needs a tenant column on every table |
+| Real-time competitor scraping | A writer into `competitor_prices`; the schema already supports it |
 
-The architecture is modular enough that each could be added as a drop-in module without
-redesign. Saying so, and showing where each would attach, is worth more marks than a
-half-finished implementation of any of them.
+The architecture is modular enough that each is a drop-in addition rather than a redesign.
+That the attachment point is known and named is the useful fact — an unbuilt extension with
+a clear seam beats a half-finished one.
 
 ---
 
@@ -274,8 +336,9 @@ half-finished implementation of any of them.
 | Dataset has no cost column | Documented proxy, `cost_source` on every row, UI override, margin sensitivity reported as a *result*, explicit limitations paragraph | Mitigation designed; implement in P1 |
 | LLM API spend during development | Tests never hit the network (FakeLLM); temperature 0; `MODEL_ID` allows a cheaper model while iterating; engine JSON kept ~1 KB; call cap in `config.py`; `llm_runs` logging turns actual spend into an O6 result | Open — P3 |
 | Beginner gets stuck | **45-minute timebox per blocker**, then ship the boring version: hardcode it, add a TODO to §7, move on. No phase introduces more than one new concept. `CLAUDE.md` records exact commands so the environment is never the blocker | Active, ongoing |
-| Write-up left too late | Chapter stub per phase (the §2 ritual); all figures produced *by code* into `thesis/figures/` so they regenerate after any change; two supervisor demos | Active, ongoing |
-| Scope creep | Parked list in §7 + Future Work chapter. Zero code | Active, ongoing |
+| Evidence not reproducible when the author writes it up | Every metric and figure is produced *by code* (`evaluation/run_eval.py`) into `evaluation/results/`, never hand-copied, so any rerun regenerates it. Per-phase metric snapshots in §6 | Active, ongoing |
+| Software overruns into the author's writing time | Software stops at P6 (Jan 20). Phases are vertical slices, so an overrun degrades scope, not the deadline | Active, ongoing |
+| Scope creep | Parked list in §7, with each item's attachment point named. Zero code | Active, ongoing |
 | Postgres swap breaks late | Keep SQL dialect-neutral from P1 — no SQLite-specific functions. P6 verifies the swap with time to spare | Open — P1 onward |
 | 7-week timeline is tight | Phases are **vertical slices**: every one ends in a demonstrable system. If P5 or P6 slips, there is still a working, defensible artefact | Active, ongoing |
 
@@ -292,7 +355,7 @@ uv run streamlit run app.py                    # the DSS itself
 uv run python evaluation/run_eval.py           # metrics CSV + figures (P5+)
 ```
 
-### End-to-end acceptance — the thesis demo (after P5)
+### End-to-end acceptance — the demo script (after P5)
 
 1. Delete `data/pricing.db`, run the loader, confirm identical row counts on a second run.
 2. Launch the UI, pick a product, set a markup, request a recommendation.
@@ -302,5 +365,6 @@ uv run python evaluation/run_eval.py           # metrics CSV + figures (P5+)
    "narrative withheld" banner appears instead of the narrative.**
 5. Point `DATABASE_URL` at Postgres (P6) and confirm steps 1–4 pass unchanged.
 
-**Step 4 is the one that matters most.** It is the empirical demonstration of the thesis's
-central claim, and it is what to show the supervisor and the examiners.
+**Step 4 is the one that matters most.** It is the empirical demonstration of the project's
+central claim — the moment the architecture visibly does its job. It is the thing worth
+showing a supervisor or an examiner on a live screen.

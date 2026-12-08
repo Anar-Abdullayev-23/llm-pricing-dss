@@ -7,7 +7,20 @@ the decision log, and the assumption register.
 
 A decision support system that recommends pricing strategies for SMEs. A deterministic
 Python engine computes candidate prices with four methods; an LLM selects one and explains
-it. Master's thesis artefact (Vistula University), 7-week timeline, author is a beginner.
+it. It is the software artefact behind a Master's thesis (Vistula University). Author is a
+beginner coder; software work runs Dec 8 2026 – Jan 20 2027.
+
+## Scope: software only
+
+**This repo is a software project. Do not produce prose deliverables in it.** No thesis
+chapters, no literature review, no written report sections, no `thesis/` directory. The
+author writes the thesis themselves and it is solely their responsibility.
+
+The repo's job is to build, test, and make the software work — and to emit **reproducible
+evidence** (test results, metrics CSVs, figures) that the author can then write from. If a
+task would produce prose for a human reader to submit, it belongs outside this repo. Keeping
+`PROJECT_PLAN.md`, `CLAUDE.md`, `README.md` and `data/ASSUMPTIONS.md` current is in scope —
+those are engineering documents.
 
 ## Hard rules
 

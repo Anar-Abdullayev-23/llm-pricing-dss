@@ -41,16 +41,22 @@ The test suite deliberately does not cover the Streamlit layer. Walk this instea
 
 ## Data
 
-Kaggle *Retail Price Optimization* (Brazilian e-commerce), committed under `data/raw/` for
-reproducibility. The dataset has **no cost column**, so unit cost is a documented proxy —
-see [data/ASSUMPTIONS.md](data/ASSUMPTIONS.md) and `PROJECT_PLAN.md` §5. Every cost-derived
+Kaggle *Retail Price Optimization* (Brazilian e-commerce), committed at
+`data/raw/retail_price.csv` (121 KB) for reproducibility.
+
+676 rows · 52 products · 9 categories · 20 monthly periods (Jan 2017 – Aug 2018) · no nulls.
+Dates are `DD-MM-YYYY`, so parse with `dayfirst=True`. The file arrived with a `.xls`
+extension but is plain CSV; it is stored with the correct extension.
+
+The dataset has **no cost column**, so unit cost is a documented proxy — see
+[data/ASSUMPTIONS.md](data/ASSUMPTIONS.md) and `PROJECT_PLAN.md` §5. Every cost-derived
 figure is labelled as such in the UI, and the UI accepts a manual cost override.
 
 ## Future work — deliberately not implemented
 
-Each of the following is architecturally reachable as a drop-in module and is discussed in
-the thesis's Future Work chapter. None is implemented, by design, to protect the scope of a
-7-week build:
+Each of the following is architecturally reachable as a drop-in module. None is implemented,
+by design, to protect the scope of a 7-week build. `PROJECT_PLAN.md` §7 names the exact
+attachment point for each:
 
 - Natural-language-to-SQL querying agent over the database
 - Retrieval-augmented generation over pricing literature
