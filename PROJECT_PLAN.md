@@ -94,15 +94,22 @@ The write-up is the thing most likely to sink this project. The ritual is what p
 - [x] `tests/test_pricing.py` — 9 tests
 - [x] `app.py` — Streamlit UI, hardcoded product, cost-plus only
 - [x] `PROJECT_PLAN.md`, `CLAUDE.md`, `README.md`, `.gitignore`
-- [x] `git init` + first commit
-- [ ] Run `uv sync`, then confirm both acceptance commands pass
+- [x] `git init` + first commit (`8b6793e`)
+- [x] `uv sync` — Python 3.12.13, 77 packages locked in `uv.lock`
+- [x] Both acceptance commands pass
 
-**Acceptance test**
+**Acceptance test — PASSED 2026-12-08**
 
 ```powershell
-uv run pytest          # expect 9 passed
-uv run streamlit run app.py   # expect a price that changes with the slider
+uv run pytest                  # 9 passed in 0.02s
+uv run ruff check .            # All checks passed
+uv run mypy pricing_dss        # no issues in 2 source files
+uv run streamlit run app.py    # renders; price tracks the slider
 ```
+
+UI verified via `streamlit.testing.v1.AppTest`: no exception on load,
+40.00 x 1.35 = 54.00, markup 0 gives price equal to cost, cost 0 gives 0.00.
+That covers the first three items of the README manual checklist.
 
 **Blockers:** none.
 
@@ -231,11 +238,17 @@ overrun.
 
 ### Active
 
-- [ ] Run `uv sync` and confirm both P0 acceptance commands pass
 - [ ] **P1 first task:** download the dataset and **verify actual column names** against §5
 - [ ] Find and cite real sources for the per-category gross-margin benchmarks (§5,
       Assumption 1) — currently a placeholder 0.35
-- [ ] Decide whether `.env` needs an `ANTHROPIC_API_KEY` before P3 (it does — obtain one)
+- [ ] Obtain an `ANTHROPIC_API_KEY` and put it in `.env` — needed before P3 starts Dec 29
+- [ ] Decide whether to commit a one-line `AppTest` smoke test for `app.py`. It caught
+      nothing today but would catch "the app crashes on load", runs offline in
+      milliseconds, and does not touch Plotly internals or widget layout. Currently the UI
+      is manual-checklist only (see §4 decision on not testing the UI)
+- [ ] Git identity is set **repo-local** to Anar Abdullayev
+      &lt;abdullayevanar2311@gmail.com&gt;. Change it with `git config user.name` / `user.email`
+      if the thesis should be committed under a university address
 
 ### Parked — out of scope, deliberately not implemented
 
