@@ -8,7 +8,7 @@
 > review, and all written chapters are the author's own work and live outside this
 > repository. Nothing here produces prose deliverables.
 >
-> **Last updated:** 2026-12-08 · **Current phase:** P1 — Real data + product picker
+> **Last updated:** 2026-12-08 · **Current phase:** P2 — All four methods + charts
 
 ---
 
@@ -68,7 +68,7 @@ Dates are targets. Fill in **Actual** when a phase's acceptance test passes.
 | | Phase | Target | Actual | Acceptance test |
 |---|---|---|---|---|
 | [x] | **P0** Walking skeleton | Dec 8–10 | 2026-12-08 | `uv run streamlit run app.py` shows a cost-plus price; `uv run pytest` green |
-| [ ] | **P1** Real data + product picker | Dec 11–16 | | Loader runs twice with identical row counts; UI dropdown of real products shows price history + cost-plus on proxy cost with a "proxy" badge |
+| [x] | **P1** Real data + product picker | Dec 11–16 | 2026-12-08 | Loader runs twice with identical row counts; UI dropdown of real products shows price history + cost-plus on proxy cost with a "proxy" badge |
 | [ ] | **P2** All four methods + charts | Dec 17–23 | | UI shows a 4-row comparison table and a price-vs-competitors chart; ≥20 pricing tests |
 | | *Holiday break* | Dec 24–28 | | |
 | [ ] | **P3** LLM slice | Dec 29–Jan 2 | | Product selection returns a rendered structured recommendation; `test_service.py` passes **offline** |
@@ -99,38 +99,36 @@ exists and is reproducible, not to write about it.
 
 ## 3. Current Phase
 
-### P1 — Real data + product picker (Dec 11–16)
+### P2 — All four methods + charts (Dec 17–23)
 
-**Goal:** replace the hardcoded product in `app.py` with real products read from a database
-built reproducibly from the CSV.
+**Goal:** the engine computes all four candidate prices and the UI compares them side by
+side against the competitor field.
 
-- [x] Dataset in place at `data/raw/retail_price.csv` (see §5 — profiled and verified)
-- [x] Column names verified against the §5 schema — **all assumed columns exist**
-- [ ] `pricing_dss/models.py` — the five SQLAlchemy tables from §5
-- [ ] `pricing_dss/database.py` — engine, `SessionLocal`, `create_all()`, `get_session()`
-- [ ] `pricing_dss/config.py` — env vars + the per-category margin table
-- [ ] `pricing_dss/load_data.py` — CSV → SQLite ETL: competitor unpivot + cost proxy
-- [ ] `data/ASSUMPTIONS.md` — the cost proxy and the other three assumptions, written out
-- [ ] `pricing_dss/queries.py` — `list_products()`, `get_facts()`
-- [ ] `app.py` — real product dropdown, price history, cost-plus on proxy cost + proxy badge
-- [ ] `tests/test_load_data.py` — row counts, 3 competitor rows per product-month, no null
-      costs, idempotent re-run
+- [ ] `pricing.py` — `competitor_based(competitor_prices, position, delta_pct, unit_cost)`
+- [ ] `pricing.py` — `value_based(reference_price, our_score, competitor_avg_score, …)`
+- [ ] `pricing.py` — `dynamic(base_price, demand_index, sensitivity, bounds, …)`, recording
+      `trailing_periods` and degrading to a warning below `MIN_PERIODS_FOR_DYNAMIC`
+      (Assumption 5)
+- [ ] `queries.py` — demand index inputs (trailing qty window) and competitor score averages
+- [ ] `charts.py` — Plotly: price vs competitor field, and the four-method comparison
+- [ ] `app.py` — 4-row comparison table + competitor chart, low-confidence marking
+- [ ] `tests/test_pricing.py` — grow to ≥20 pricing tests with hand-computed values
 
 **Acceptance test**
 
 ```powershell
-uv run python -m pricing_dss.load_data   # run twice; identical row counts both times
-uv run pytest                            # all green
-uv run streamlit run app.py              # dropdown of 52 real products, proxy badge visible
+uv run pytest                  # ≥20 pricing tests, all green
+uv run streamlit run app.py    # 4-row comparison table + competitor chart render
 ```
 
-Expected row counts from the profile in §5: `products` 52, `sales_history` 676,
-`competitor_prices` 2028 (676 × 3), `costs` 52.
+Each method must populate `PriceResult.inputs` with **every** number feeding its formula —
+the P4 groundedness checker builds its allow-set from that field, so an omission there
+becomes a false failure later.
 
 **Blockers:** none.
 
-**Next up (P2):** the remaining three pricing methods + the comparison table and
-competitor chart.
+**Next up (P3):** the LLM slice — `schemas.py`, `llm.py`, `service.py`. Needs
+`ANTHROPIC_API_KEY` in `.env` (§7).
 
 ---
 
@@ -151,7 +149,11 @@ One line per decision, dated. Never delete an entry — supersede it.
 | 2026-12-08 | Software work ends at P6 (Jan 20); P7 "write-up buffer" removed as a phase | Writing is out of scope. Remaining calendar time belongs to the author |
 | 2026-12-08 | Ignore the earlier `../Thesis Project/` implementation (June 2026, ~700 lines, not in git) | Superseded. Starting clean in `THESIS` avoids inheriting an unreviewed, untested, abandoned structure. Nothing from it is referenced or ported |
 | 2026-12-08 | Dataset file is CSV despite a `.xls` extension; stored as `data/raw/retail_price.csv` | Byte inspection shows plain comma-separated text, not an Excel container. Correcting the extension avoids needing an Excel reader and avoids misleading future readers |
-| 2026-12-08 | No permanent `AppTest` test for the Streamlit UI | Consistent with the testing approach: UI is covered by the README manual checklist. `AppTest` stays a one-off acceptance check run by hand at phase end, not suite weight |
+| 2026-12-08 | ~~No permanent `AppTest` test for the Streamlit UI~~ — **superseded same day, see below** | Consistent with the testing approach: UI is covered by the README manual checklist. `AppTest` stays a one-off acceptance check run by hand at phase end, not suite weight |
+| 2026-12-08 | **Reversed:** one permanent `AppTest` smoke test added (`tests/test_app_smoke.py`) | Evidence beat the prior reasoning. A `DetachedInstanceError` in `app.py` passed all 22 unit tests and was caught only by `AppTest`. Scope stays narrow — does it run, does switching product survive — and costs 1.5s. Layout and chart internals remain manual |
+| 2026-12-08 | **Freight removed from the cost proxy** (supersedes the formula in the original plan) | Adding freight made 12 of 52 products (23%) show a cost above their own median selling price. `total_price = qty × unit_price` exactly, so freight is customer-paid, not cost of goods. Kept in `costs.freight_component` for reference. Locked by `test_cost_is_below_median_selling_price` |
+| 2026-12-08 | `expire_on_commit=False` on the sessionmaker | The app reads far more than it writes. Committing otherwise expires every loaded attribute, so reading an object after its session closed raises `DetachedInstanceError`. `app.py` additionally converts rows to plain values inside each session block |
+| 2026-12-08 | `queries.py` ships focused readers, not the planned `get_facts()` bundle | Built `list_products`, `get_product`, `get_sales_history`, `get_cost`, `get_latest_competitor_prices` — the functions P1's UI actually calls. A combined facts bundle has no consumer until the engine and LLM layers exist, so it waits for P2/P3 rather than being guessed at now |
 
 ### Deliberately omitted — and why
 
@@ -224,11 +226,22 @@ it becomes a reported result. Implemented once in `load_data.py`:
 
 ```
 unit_cost_proxy = median(unit_price per product) × (1 − assumed_margin[category])
-                  + median(freight_price per product)
 ```
 
-`assumed_margin` is a per-category dict in `config.py`, default `0.35`, sourced from
-published retail gross-margin benchmarks and cited in `data/ASSUMPTIONS.md`.
+`assumed_margin` is a per-category dict in `config.py`, currently `0.35` for all nine
+categories — a placeholder, not a sourced per-category claim.
+
+**Freight was removed from this formula in P1 after testing.** The original version added
+`median(freight_price)`, which made 12 of 52 products (23%) show a cost above their own
+median selling price. `total_price` equals `qty × unit_price` exactly, so freight is
+customer-paid and is not a cost of goods. It is retained in `costs.freight_component` for
+reference only. See `data/ASSUMPTIONS.md` #1 and
+`test_cost_is_below_median_selling_price`.
+
+**The remaining weakness, stated plainly:** cost is now a fixed fraction of price
+(`1 − margin`) for every product, so the proxy carries no independent cost information and
+cost-plus on it is partly circular. Any cost derived from this dataset must be a function of
+price, so this is unavoidable — which is why the override below is the real mitigation.
 
 Three things make this defensible rather than a hole:
 
@@ -293,6 +306,32 @@ calculation, and the two living documents.
 **Note:** completed on day 1 of a 3-day window, so P1 can start early. The buffer is worth
 keeping rather than spending — P3 (LLM) and P5 (evaluation) are the phases most likely to
 overrun.
+
+### P1 — Real data + product picker · 2026-12-08
+
+**Shipped:** `config.py`, `models.py` (5 tables, dialect-neutral), `database.py`,
+`load_data.py` (CSV → SQLite ETL with competitor unpivot and cost proxy), `queries.py`,
+`data/ASSUMPTIONS.md`, and an `app.py` driven by real data — 52-product dropdown, price
+history chart, cost-plus on the proxy with a visible badge and a working cost override.
+
+**Row counts, identical across two consecutive runs:** `products` 52, `sales_history` 676,
+`competitor_prices` 2028, `costs` 52 — exactly as projected in §5.
+
+**Two real defects found and fixed, both by tests rather than by reading the code:**
+
+1. **The cost proxy was economically broken.** Adding freight put the derived cost *above*
+   median selling price for 12 of 52 products. Investigating showed freight is customer-paid
+   (`total_price = qty × unit_price` exactly), so it is not cost of goods. Formula corrected;
+   regression locked by a test. The residual weakness — cost is now a fixed fraction of
+   price, so it carries no independent information — is documented rather than papered over.
+2. **`DetachedInstanceError` in the UI.** ORM rows were read after their session closed.
+   Fixed with `expire_on_commit=False` plus converting rows to plain values inside each
+   session block. **This passed all 22 unit tests** and was caught only by an `AppTest` run,
+   which is why a permanent UI smoke test now exists.
+
+**Slipped:** nothing. P1 also finished inside P0's leftover buffer.
+
+**Metrics:** 23 tests, 1.81s total · 1 of 4 pricing methods · 0 LLM calls · $0.00 spent.
 
 ---
 

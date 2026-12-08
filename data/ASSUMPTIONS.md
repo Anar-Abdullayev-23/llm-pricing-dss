@@ -1,0 +1,142 @@
+# Modelling Assumptions
+
+Every assumption the system makes about the data, in one place. Each is implemented in code
+and surfaced to the user rather than hidden. `PROJECT_PLAN.md` §5 carries the summary.
+
+**Dataset:** Kaggle *Retail Price Optimization* — Brazilian e-commerce, derived from the
+Olist public dataset. `data/raw/retail_price.csv`, 676 rows × 30 columns, 52 products,
+9 categories, 20 monthly periods (2017-01-01 → 2018-08-01), no nulls.
+
+---
+
+## 1. Unit cost is a derived proxy, not a real cost
+
+**The problem.** Cost-plus pricing requires a unit cost. The dataset has no cost column, and
+no public dataset of SME costs with matching products exists.
+
+**What the code does.** `pricing_dss/load_data.py::build_costs` computes, per product:
+
+```
+unit_cost = median(unit_price) × (1 − assumed_margin[category])
+```
+
+The median is taken across all periods for that product. `assumed_margin` comes from
+`pricing_dss/config.py::CATEGORY_MARGINS`.
+
+**Why this shape.** Working backwards from observed selling price through an assumed gross
+margin is the standard way to estimate cost when only revenue is observable.
+
+**Why freight is excluded.** An earlier version added `median(freight_price)` on top, on the
+grounds that freight is real observed data rather than an assumption. Testing showed this
+was wrong on both counts:
+
+- It made **12 of 52 products (23%) appear loss-making** — derived cost above their own
+  median selling price — because freight averages 25% of price here and reaches 56%.
+- `total_price` equals `qty × unit_price` **exactly**, so freight is billed to the customer
+  as a separate line rather than absorbed by the seller. It is not a cost of goods at all.
+
+Freight is still recorded per product in `costs.freight_component` for reference, but it
+does not enter `unit_cost`. The regression is locked down by
+`test_cost_is_below_median_selling_price`.
+
+**⚠️ The resulting weakness, stated plainly.** Because cost is now a fixed fraction of
+price, `unit_cost / median_price` equals `1 − margin` for *every* product, and with a flat
+0.35 margin that fraction is 0.65 across the board. The proxy therefore carries **no
+independent information about cost** — it is a rescaling of observed price. Cost-plus
+pricing on it is partly circular: at a 35% markup it returns roughly the median observed
+price back.
+
+This is unavoidable without real cost data: any cost derived from this dataset must be a
+function of price. It is the reason the **cost override** below is the substantive
+mitigation rather than a convenience feature.
+
+**⚠️ Current limitation.** `CATEGORY_MARGINS` presently holds **0.35 for all nine
+categories**. It is a placeholder. Because every value is identical, the per-category
+structure currently carries no information — it is scaffolding for sourced figures, not a
+claim. Replacing these with cited, category-specific retail gross margins is an open task
+in `PROJECT_PLAN.md` §7.
+
+**How the limitation is contained.**
+
+1. Every row in `costs` carries `cost_source = 'proxy_v1'`, and the UI prints a **"derived
+   proxy"** badge wherever a cost-derived figure appears. No such number is ever shown bare.
+2. The UI accepts a **manual cost override** (`cost_source = 'user_override'`). This is the
+   substantive point: the system is cost-source-agnostic, so a real SME supplying real cost
+   data gets real results. The proxy exists to demonstrate the system, not to be believed.
+3. `evaluation/run_eval.py` produces a **margin sensitivity table** — every recommendation
+   recomputed at `assumed_margin ∈ {0.25, 0.35, 0.45}` — so the reader can see exactly how
+   far conclusions move when the assumption moves.
+
+---
+
+## 2. Value-based pricing uses perceived quality, not willingness to pay
+
+`value_based` compares our `product_score` against competitor scores (`ps1`, `ps2`, `ps3`).
+These are review ratings, so the method measures **perceived quality relative to
+competitors** — a proxy for value, not value itself.
+
+Genuine value-based pricing requires willingness-to-pay or price-elasticity data. The
+dataset contains neither, and elasticity modelling is explicitly out of scope.
+
+The method's `assumptions` field states this in plain words, so the caveat travels with
+every individual result rather than living only in this file.
+
+---
+
+## 3. Dynamic pricing omits inventory pressure
+
+`dynamic` responds to a demand index derived from quantity sold. Real dynamic pricing also
+responds to stock levels, warehouse costs and perishability. The dataset has no inventory
+column, so that input is **omitted rather than fabricated**.
+
+What the method does respond to is genuine: observed month-over-month demand movement.
+
+---
+
+## 4. The dataset is Brazilian e-commerce, not a European SME
+
+Prices are in Brazilian reais from a 2017–2018 online marketplace. The target users
+described in the project motivation are European SMEs.
+
+This mismatch is stated rather than smoothed over. Two things make it tolerable: the four
+pricing methods are **arithmetically market-agnostic** — they encode no currency or
+jurisdiction — and the UI accepts cost and competitor overrides, so the system can be driven
+entirely by an SME's own figures. The dataset demonstrates that the system works; it is not
+evidence about any particular market.
+
+---
+
+## 5. Some products have too little history for a demand index
+
+**Found while profiling the data, not anticipated in the original design.**
+
+The demand index is `qty_last_period / median(qty_trailing_12)`. But history per product
+ranges from **5 to 20 months** (median 13), so a full 12-month trailing window often does
+not exist.
+
+**What the code does.**
+
+- The trailing window uses whatever periods exist, up to 12. The actual count is recorded in
+  `PriceResult.inputs` as `trailing_periods`, so every result carries the strength of its
+  own evidence.
+- Below `MIN_PERIODS_FOR_DYNAMIC = 3` (`config.py`), the index is not meaningful. `dynamic`
+  returns a warning instead of a confident price, and the UI marks it low-confidence.
+
+A demand index computed from two observations is noise dressed as signal. Reporting the
+window length converts a hidden weakness into a stated one.
+
+---
+
+## 6. Minor data handling notes
+
+- **Date format is `DD-MM-YYYY`** (e.g. `01-05-2017`), always the first of a month. Parsed
+  with `dayfirst=True`; the default parse silently reads months as days for days ≤ 12.
+- **`holiday` is a count** of public holidays in that month, not a boolean flag.
+- **Product attributes** (`weight_g`, `volume_cm3`, `photos_qty`, `latest_score`) are taken
+  from each product's **most recent** period, since they are near-constant over time.
+- **Competitor data is unpivoted** from `comp_1/2/3` into one row per competitor per period.
+  A fourth competitor would therefore be a data change, not a schema change.
+- **Ignored columns:** `product_name_lenght` and `product_description_lenght` (the
+  dataset's own misspelling), `weekday`, `weekend`, `month`, `year`, and `s`. The first six
+  are redundant or irrelevant to pricing; **`s` is undocumented upstream and is left out
+  rather than guessed at**.
