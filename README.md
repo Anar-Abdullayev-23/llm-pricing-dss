@@ -1,0 +1,59 @@
+# LLM-Powered Decision Support System for SME Pricing Strategies
+
+Master's thesis artefact — Anar Abdullayev, Vistula University.
+Supervisor: Miroslaw Lisiecki.
+
+A deterministic Python engine computes candidate prices using four pricing methods
+(cost-plus, competitor-based, value-based, dynamic). An LLM then selects one, justifies it in
+business language, and names the risks — without being allowed to compute any number itself.
+A groundedness checker verifies in code that every figure the model cites actually came from
+the engine; if it did not, the narrative is withheld.
+
+See [PROJECT_PLAN.md](PROJECT_PLAN.md) for the idea, phase plan, decisions and assumptions.
+
+## Reproduce
+
+```powershell
+git clone <repo> ; cd THESIS
+uv sync                                  # 1. install Python 3.12 + dependencies
+copy .env.example .env                   # 2. add your ANTHROPIC_API_KEY  (needed from P3)
+uv run python -m pricing_dss.load_data   # 3. build the database from the CSV  (P1+)
+uv run pytest                            # 4. run the offline test suite
+uv run streamlit run app.py              # 5. open the DSS
+```
+
+`uv` manages the Python version and the virtualenv; there is nothing to activate. Install it
+from <https://docs.astral.sh/uv/> if it is missing.
+
+## Manual UI checklist
+
+The test suite deliberately does not cover the Streamlit layer. Walk this instead:
+
+- [ ] The app loads without an error banner
+- [ ] Changing the unit cost or markup updates the price immediately
+- [ ] Setting a markup of 0 makes the price equal the unit cost
+- [ ] Any price derived from the cost proxy shows the "derived proxy" badge *(P1+)*
+- [ ] The product dropdown lists real products from the database *(P1+)*
+- [ ] All four methods appear in the comparison table *(P2+)*
+- [ ] The competitor comparison chart renders *(P2+)*
+- [ ] The recommendation names one of the four methods and cites only engine numbers *(P3+)*
+- [ ] A response containing an invented number shows the "narrative withheld" banner *(P4+)*
+
+## Data
+
+Kaggle *Retail Price Optimization* (Brazilian e-commerce), committed under `data/raw/` for
+reproducibility. The dataset has **no cost column**, so unit cost is a documented proxy —
+see [data/ASSUMPTIONS.md](data/ASSUMPTIONS.md) and `PROJECT_PLAN.md` §5. Every cost-derived
+figure is labelled as such in the UI, and the UI accepts a manual cost override.
+
+## Future work — deliberately not implemented
+
+Each of the following is architecturally reachable as a drop-in module and is discussed in
+the thesis's Future Work chapter. None is implemented, by design, to protect the scope of a
+7-week build:
+
+- Natural-language-to-SQL querying agent over the database
+- Retrieval-augmented generation over pricing literature
+- What-if / price-elasticity simulation and demand forecasting
+- Multi-tenant deployment, authentication, production hardening
+- Real-time competitor scraping or live market feeds

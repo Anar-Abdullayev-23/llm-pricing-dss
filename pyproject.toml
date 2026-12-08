@@ -1,0 +1,38 @@
+[project]
+name = "pricing-dss"
+version = "0.1.0"
+description = "LLM-powered decision support system for SME pricing strategies"
+requires-python = ">=3.12"
+dependencies = [
+    "streamlit>=1.40",
+    "pydantic>=2.9",
+    "pydantic-settings>=2.6",
+    "sqlalchemy>=2.0",
+    "pandas>=2.2",
+    "plotly>=5.24",
+    "langchain-anthropic>=0.3",
+    "python-dotenv>=1.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "ruff>=0.8",
+    "mypy>=1.13",
+]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.mypy]
+files = ["pricing_dss"]
+python_version = "3.12"
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+pythonpath = ["."]

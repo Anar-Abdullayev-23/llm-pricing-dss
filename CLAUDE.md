@@ -1,0 +1,92 @@
+# CLAUDE.md
+
+Conventions for this repository. Read `PROJECT_PLAN.md` first — it holds the current phase,
+the decision log, and the assumption register.
+
+## What this project is
+
+A decision support system that recommends pricing strategies for SMEs. A deterministic
+Python engine computes candidate prices with four methods; an LLM selects one and explains
+it. Master's thesis artefact (Vistula University), 7-week timeline, author is a beginner.
+
+## Hard rules
+
+1. **The LLM never computes a number.** Every figure originates in `pricing_dss/pricing.py`
+   or the database. The LLM selects, explains, and justifies — nothing else. This is the
+   thesis's central claim; code that violates it is wrong even if it works.
+2. **Tests never hit the network.** Use the duck-typed `FakeLLM` in `tests/conftest.py`.
+   Live API calls belong in an `if __name__ == "__main__"` smoke block or in
+   `evaluation/run_eval.py`, never in the suite.
+3. **No cost-derived number appears unlabelled.** The dataset has no cost column, so unit
+   cost is a documented proxy. Anywhere it surfaces, the "derived proxy" badge surfaces too.
+4. **Record assumptions where they are made.** New modelling assumption → `data/ASSUMPTIONS.md`
+   *and* a summary line in `PROJECT_PLAN.md` §5.
+5. **Keep SQL dialect-neutral.** The project runs on SQLite now and PostgreSQL in P6. No
+   SQLite-specific functions.
+
+## Beginner-friendliness is a design constraint
+
+The structure is deliberately flat and plain. Before introducing an abstraction — base
+class, registry, decorator, dependency injection, async, a new layer — log it in
+`PROJECT_PLAN.md` §4 with a reason. Three similar lines beat a clever abstraction here.
+`PROJECT_PLAN.md` §4 also lists what is **deliberately omitted** (Alembic, Docker, `src/`
+layout, ABCs, FastAPI); do not add those back without a logged decision.
+
+## Layer map
+
+Reading these six files in order traces a request end to end:
+
+```
+app.py            Streamlit widgets in, recommendation and charts out
+  service.py      orchestrator: product + params -> report bundle; logs llm_runs
+    queries.py    plain read functions over the database
+    pricing.py    four pure deterministic functions -> PriceResult
+    llm.py        prompt + structured-output call -> Recommendation
+    groundedness.py   verifies every cited number against engine output
+```
+
+Supporting: `config.py` (env vars, category margins), `models.py` (SQLAlchemy tables),
+`database.py` (engine, session), `load_data.py` (CSV -> DB ETL), `schemas.py` (Pydantic
+models for the LLM boundary), `charts.py` (Plotly figures).
+
+## Commands
+
+```powershell
+uv sync                                        # install / lock dependencies
+uv run pytest                                  # full offline suite
+uv run ruff check . ; uv run mypy pricing_dss  # lint + types
+uv run python -m pricing_dss.load_data         # rebuild DB from CSV (idempotent)
+uv run streamlit run app.py                    # the DSS itself
+uv run python evaluation/run_eval.py           # metrics CSV + figures
+```
+
+Always `uv run ...` — there is no activated virtualenv and no `python` on PATH.
+
+## Conventions
+
+- Python 3.12. Type annotations on every function signature.
+- Pydantic v2 for anything crossing a boundary (`PriceResult`, `Recommendation`).
+  `PriceResult` is frozen.
+- Pricing functions are **pure**: floats in, `PriceResult` out, no DB, no I/O.
+- `PriceResult.inputs` must contain **every** number that fed the formula — the groundedness
+  checker builds its allow-set from it, so an omission there becomes a false failure.
+- Prices round to 2 decimals.
+- Default to no comments. Comment only a non-obvious *why*.
+- When writing the LLM layer, load the `claude-api` skill first for current model IDs,
+  pricing, structured-output and caching syntax. Model comes from `MODEL_ID`
+  (default `claude-opus-5`), never hardcoded at a call site.
+
+## Testing
+
+Test the pricing functions (hand-computed values + edge cases), the groundedness checker
+(table-driven), the loader (row counts, idempotency, no null costs), and `service.py`
+orchestration including the retry and fail-closed paths.
+
+Do not test the Streamlit UI (manual checklist in `README.md`), Plotly internals, or
+SQLAlchemy itself. Target ~40 offline tests running in under 2 seconds.
+
+## When stuck
+
+45-minute timebox per blocker, then ship the boring version: hardcode it, add a TODO to
+`PROJECT_PLAN.md` §7, move on. A working system with a documented shortcut beats an elegant
+one that misses the deadline.
