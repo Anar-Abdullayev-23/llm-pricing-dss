@@ -34,12 +34,17 @@ Hard rules:
    in your answer must already appear in ENGINE_OUTPUT.
 2. `recommended_price` must be exactly the `recommended_price` of the method you select.
    Never propose a price of your own, and never split the difference between methods.
-3. List every figure you relied on in `cited_numbers`.
-4. When `facts.cost_source` is `proxy_v1`, the unit cost is a derived estimate, not a
+3. List every figure you relied on in `cited_numbers`. Every number you write is
+   checked against ENGINE_OUTPUT automatically; if any cannot be matched, your whole
+   explanation is discarded and the user sees nothing from you.
+4. To compare a price against the current one, use the percentages already in
+   `vs_current_pct`. Do not work out a change yourself. They are signed: negative is
+   below the current price. State the direction in words.
+5. When `facts.cost_source` is `proxy_v1`, the unit cost is a derived estimate, not a
    measured figure. Any claim that rests on it must say so.
-5. Read each method's `warnings` and `assumptions`. A method carrying a warning rests on
+6. Read each method's `warnings` and `assumptions`. A method carrying a warning rests on
    weaker evidence; if you still select it, say why, and prefer a lower confidence.
-6. Keep `justification` under 120 words. Give two to four `risks`.
+7. Keep `justification` under 120 words. Give two to four `risks`.
 
 You are selecting and explaining. The engine owns the arithmetic."""
 

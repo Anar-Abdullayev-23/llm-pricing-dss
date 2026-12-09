@@ -84,3 +84,51 @@ def test_overrides_change_the_recommended_prices():
     after = app.dataframe[0].value.set_index("Method")["Price"].to_dict()
     assert after["Cost-plus"] != before["Cost-plus"], "cost override had no effect"
     assert after["Competitor"] == before["Competitor"], "cost must not move competitor pricing"
+
+
+@pytest.mark.skipif(
+    not database_exists(),
+    reason="no database; run: uv run python -m pricing_dss.load_data",
+)
+def test_a_withheld_narrative_renders_the_banner_and_keeps_the_engine_table():
+    """P4's acceptance test, run in the UI rather than by hand.
+
+    A tampered response - the engine's own price, with an invented 41.00 smuggled into
+    the prose - must produce the red banner and leave the deterministic table standing.
+    The report is injected through session_state because app.py constructs the real
+    recommender itself; no network is touched.
+    """
+    from streamlit.testing.v1 import AppTest
+
+    from pricing_dss.database import get_session
+    from pricing_dss.schemas import Recommendation
+    from pricing_dss.service import PricingParams, build_engine_output, recommend
+    from tests.conftest import FakeLLM
+
+    app = AppTest.from_file(str(PROJECT_ROOT / "app.py"), default_timeout=60).run()
+    assert not app.exception
+
+    product_id = app.selectbox[0].value.split(" - ")[0]
+    with get_session() as session:
+        engine = build_engine_output(session, product_id, PricingParams())
+
+    price = engine.price_for("cost_plus")
+    tampered = Recommendation(
+        recommended_method="cost_plus",
+        recommended_price=price,
+        justification=f"Cost-plus gives {price:.2f}, leaving a margin of 41.00 per unit.",
+        risks=["Unit cost is a derived proxy.", "Competitors sit near our price."],
+        confidence="medium",
+        cited_numbers=[price],
+    )
+    report = recommend(engine, FakeLLM(tampered))
+    assert report.recommendation is None, "fixture must actually be withheld"
+
+    # Reuse the fingerprint the app just stored, so the report is not discarded as stale.
+    app.session_state["report"] = report
+    app.run()
+
+    assert not app.exception
+    assert any("Narrative withheld" in e.value for e in app.error), "no banner shown"
+    assert any("41" in c.value for c in app.caption), "the bad figure was not named"
+    assert len(app.dataframe[0].value) == 4, "the engine table must survive"

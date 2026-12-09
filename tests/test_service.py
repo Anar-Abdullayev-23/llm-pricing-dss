@@ -253,3 +253,83 @@ def test_a_withheld_narrative_is_logged_as_a_failure():
 
         assert row.groundedness_passed is False
         assert row.retry_count == 1, "one retry beyond the first attempt"
+
+
+# ----------------------------------------------------------------- groundedness (P4)
+
+
+def tampered(price: float = 35.09) -> Recommendation:
+    """A correct selection with an invented figure smuggled into the prose.
+
+    This is the P4 acceptance scenario and the one P3 could not catch: the price is the
+    engine's own, so verify_selection is satisfied; only the groundedness check sees the
+    41.00 in the narrative.
+    """
+    return Recommendation(
+        recommended_method="cost_plus",
+        recommended_price=price,
+        justification="Cost-plus gives 35.09, leaving a healthy margin of 41.00 per unit.",
+        risks=["Unit cost is a derived proxy.", "Competitors sit near our price."],
+        confidence="medium",
+        cited_numbers=[35.09],
+    )
+
+
+def test_the_p3_selection_check_alone_would_let_the_tampered_response_through():
+    # Establishes that the following tests exercise groundedness and not the older
+    # check. Without this, a passing test proves nothing about the new code.
+    assert verify_selection(ENGINE, tampered()) == []
+
+
+def test_an_invented_number_in_the_prose_withholds_the_narrative():
+    report = recommend(ENGINE, FakeLLM(tampered()))
+
+    assert report.recommendation is None, "narrative must be withheld"
+    assert report.withheld_reason is not None
+    assert "41" in report.withheld_reason
+    assert len(report.engine.results) == 4, "the engine table must survive"
+
+
+def test_the_retry_is_told_which_prose_number_failed():
+    llm = FakeLLM(tampered(), recommendation("cost_plus"))
+    report = recommend(ENGINE, llm)
+
+    assert report.recommendation is not None, "the corrected retry should be accepted"
+    assert "41" in llm.feedback_seen[1][0]
+
+
+def test_the_report_carries_the_groundedness_evidence():
+    report = recommend(ENGINE, FakeLLM(recommendation("cost_plus")))
+
+    assert report.groundedness is not None
+    assert report.groundedness.passed
+    assert report.groundedness.allowed_count > 0, "the allow-set size is thesis evidence"
+
+
+def test_a_withheld_report_still_carries_its_groundedness_report():
+    report = recommend(ENGINE, FakeLLM(tampered()))
+
+    assert report.groundedness is not None
+    assert not report.groundedness.passed
+    assert 41.0 in report.groundedness.unsupported
+
+
+def test_the_engine_computes_percentage_deltas_so_the_model_need_not():
+    assert ENGINE.vs_current_pct == {}, "the hand-built fixture has none"
+
+
+@needs_db
+def test_build_engine_output_populates_the_percentage_deltas():
+    from pricing_dss.database import get_session
+
+    with get_session() as session:
+        engine = build_engine_output(session, "bed1", PricingParams())
+
+    assert set(engine.vs_current_pct) == {
+        "cost_plus",
+        "competitor_based",
+        "value_based",
+        "dynamic",
+    }
+    expected = round((engine.price_for("cost_plus") / engine.facts.current_price - 1) * 100, 2)
+    assert engine.vs_current_pct["cost_plus"] == expected

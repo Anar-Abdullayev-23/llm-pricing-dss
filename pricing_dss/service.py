@@ -3,9 +3,11 @@
 Reads the database, runs all four deterministic methods, asks the model to select one,
 verifies the selection against the engine, and logs the attempt to llm_runs.
 
-The verification here is deliberately narrow: it checks that the price the model reports
-is one the engine actually computed. P4 adds groundedness.py, which extends the same
-fail-closed path to every number in the prose.
+Two checks guard the narrative, and both must pass. `verify_selection` confirms the
+price the model reports is the price of the method it named; `groundedness.check`
+confirms every number in its prose and in its self-declared `cited_numbers` came from
+the engine. Neither subsumes the other: a model could cite 39.24 - a real engine number -
+while claiming it is the cost-plus price, which only the first check catches.
 """
 
 from collections.abc import Sequence
@@ -23,6 +25,7 @@ from pricing_dss.config import (
     MODEL_ID,
     PRICE_TOLERANCE,
 )
+from pricing_dss.groundedness import GroundednessReport, check
 from pricing_dss.models import LlmRun
 from pricing_dss.pricing import (
     Position,
@@ -72,6 +75,7 @@ class Report:
     engine: EngineOutput
     recommendation: Recommendation | None
     withheld_reason: str | None
+    groundedness: GroundednessReport | None
     attempts: int
     model_id: str
     prompt_tokens: int
@@ -130,6 +134,12 @@ def build_engine_output(session: Session, product_id: str, params: PricingParams
         ),
     ]
 
+    vs_current_pct = {
+        result.method: round((result.recommended_price / current_price - 1) * 100, 2)
+        for result in results
+        if current_price
+    }
+
     facts = ProductFacts(
         product_id=product_id,
         category=product.category,
@@ -140,7 +150,7 @@ def build_engine_output(session: Session, product_id: str, params: PricingParams
         competitor_avg_score=competitor_avg_score,
         periods_of_history=len(rows),
     )
-    return EngineOutput(facts=facts, results=results)
+    return EngineOutput(facts=facts, results=results, vs_current_pct=vs_current_pct)
 
 
 def verify_selection(engine: EngineOutput, recommendation: Recommendation) -> list[str]:
@@ -159,8 +169,23 @@ def verify_selection(engine: EngineOutput, recommendation: Recommendation) -> li
 
 def recommend(engine: EngineOutput, recommender: Recommender) -> Report:
     feedback: list[str] = []
+    groundedness: GroundednessReport | None = None
     prompt_tokens = completion_tokens = latency_ms = 0
     raw_json = ""
+
+    def report(recommendation: Recommendation | None, attempts: int, withheld: str | None):
+        return Report(
+            engine=engine,
+            recommendation=recommendation,
+            withheld_reason=withheld,
+            groundedness=groundedness,
+            attempts=attempts,
+            model_id=MODEL_ID,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            latency_ms=latency_ms,
+            raw_json=raw_json,
+        )
 
     for attempt in range(1, MAX_LLM_CALLS_PER_REPORT + 1):
         try:
@@ -168,49 +193,20 @@ def recommend(engine: EngineOutput, recommender: Recommender) -> Report:
         except Exception as error:
             # The API is the one dependency that can fail for reasons the code cannot
             # fix. Fail closed so the deterministic table still renders.
-            return Report(
-                engine=engine,
-                recommendation=None,
-                withheld_reason=f"The model could not be reached: {error}",
-                attempts=attempt,
-                model_id=MODEL_ID,
-                prompt_tokens=prompt_tokens,
-                completion_tokens=completion_tokens,
-                latency_ms=latency_ms,
-                raw_json=raw_json,
-            )
+            return report(None, attempt, f"The model could not be reached: {error}")
 
         prompt_tokens += call.prompt_tokens
         completion_tokens += call.completion_tokens
         latency_ms += call.latency_ms
         raw_json = call.raw_json
 
-        problems = verify_selection(engine, call.recommendation)
+        groundedness = check(engine, call.recommendation)
+        problems = verify_selection(engine, call.recommendation) + groundedness.problems()
         if not problems:
-            return Report(
-                engine=engine,
-                recommendation=call.recommendation,
-                withheld_reason=None,
-                attempts=attempt,
-                model_id=MODEL_ID,
-                prompt_tokens=prompt_tokens,
-                completion_tokens=completion_tokens,
-                latency_ms=latency_ms,
-                raw_json=raw_json,
-            )
+            return report(call.recommendation, attempt, None)
         feedback = problems
 
-    return Report(
-        engine=engine,
-        recommendation=None,
-        withheld_reason=" ".join(feedback),
-        attempts=MAX_LLM_CALLS_PER_REPORT,
-        model_id=MODEL_ID,
-        prompt_tokens=prompt_tokens,
-        completion_tokens=completion_tokens,
-        latency_ms=latency_ms,
-        raw_json=raw_json,
-    )
+    return report(None, MAX_LLM_CALLS_PER_REPORT, " ".join(feedback))
 
 
 def log_run(session: Session, report: Report) -> None:

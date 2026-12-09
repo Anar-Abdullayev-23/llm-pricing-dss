@@ -53,8 +53,12 @@ The test suite deliberately does not cover the Streamlit layer. Walk this instea
 - [ ] Changing any slider after a recommendation clears it, rather than leaving a narrative
       that describes the old numbers *(P3+)*
 - [ ] On a proxy-cost product the recommendation carries the "derived proxy" caption *(P3+)*
-- [ ] A response containing an invented number shows the "narrative withheld" banner, and
-      the comparison table is still shown below it *(P4+)*
+- [ ] A response containing an invented number shows the "narrative withheld" banner, the
+      unverifiable figures are named, and the comparison table is still shown *(P4+)*
+      — now covered by `tests/test_app_smoke.py`, so this is a spot-check rather than
+      the only guard
+- [ ] The recommendation's percentage comparisons match the `vs current` column exactly,
+      rather than being the model's own arithmetic *(P4+)*
 
 ## Data
 

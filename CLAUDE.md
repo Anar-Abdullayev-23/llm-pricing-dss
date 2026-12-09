@@ -105,8 +105,13 @@ orchestration including the retry and fail-closed paths.
 
 Do not test the Streamlit UI beyond the narrow `tests/test_app_smoke.py` cases (the rest is
 a manual checklist in `README.md`), Plotly internals, or SQLAlchemy itself. The suite is
-~93 offline tests: 90 run in under a second, and the three `AppTest` cases account for the
-rest of the ~6s wall time. Keep it roughly there.
+~129 tests: 125 run offline in under 2 seconds, and the four `AppTest` cases account for
+the rest of the ~20s wall time. Keep it roughly there.
+
+The groundedness allow-set is built from `PriceResult.inputs`, `ProductFacts` and
+`EngineOutput.vs_current_pct`. Compare numbers in it as `Decimal`, never as strings:
+`Decimal("16.0")` and `Decimal("16")` are equal and hash alike, so a set keeps only the
+form inserted first and a string assertion tests insertion order instead of behaviour.
 
 Never let a test commit to `llm_runs`. It is the source of the thesis's cost and
 groundedness metrics, so fabricated rows corrupt a result. Use the `rolled_back_session`

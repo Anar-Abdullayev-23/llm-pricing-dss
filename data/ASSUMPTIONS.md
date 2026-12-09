@@ -187,3 +187,48 @@ is supported here. Two concrete consequences:
   dataset's own misspelling), `weekday`, `weekend`, `month`, `year`, and `s`. The first six
   are redundant or irrelevant to pricing; **`s` is undocumented upstream and is left out
   rather than guessed at**.
+
+---
+
+## 8. The groundedness check verifies numeric provenance, not meaning
+
+Added in P4, when `groundedness.py` was built.
+
+The checker answers one question: **did this number come from the engine?** It builds an
+allow-set from every `PriceResult.recommended_price`, every value in `PriceResult.inputs`,
+the `ProductFacts`, and the engine-computed `vs_current_pct` deltas, then verifies every
+number in the model's prose and in its self-declared `cited_numbers` against it. Anything
+unaccounted for means the narrative is withheld.
+
+Three things it deliberately does **not** do, each of which would otherwise be read as a
+stronger claim than the thesis makes:
+
+1. **It does not check direction.** A negative engine figure is admitted in its positive
+   form too, because prose carries the sign in words — a `vs_current_pct` of `-10.57` is
+   normally written "10.6% below the current price", and demanding the minus sign would
+   flag the natural phrasing. The consequence is that "10.6% **above** the current price"
+   also passes. The number is the engine's; the direction is not verified.
+   `test_the_checker_verifies_provenance_not_direction` pins this so it stays visible.
+2. **It does not check that the reasoning is sound.** A model can cite only engine
+   numbers and still draw a poor conclusion from them. Groundedness is a floor, not a
+   quality measure. Recommendation quality is assessed separately in P5.
+3. **It does not check unstated numbers.** A claim with no digits in it ("margins will
+   improve") has nothing to verify and passes untouched.
+
+Two tolerances are documented rather than tuned away:
+
+- **1% relative tolerance**, with a floor of one cent, so a restatement of `35.09` as
+  `35.1` is treated as rounding rather than invention. The allow-set also carries explicit
+  roundings at 0, 1 and 2 decimal places.
+- **`SAFE_LITERALS = {0, 1, 2, 3, 100}`**, generic rhetorical integers. "Of the 4 methods,
+  2 are viable" is not a numeric claim about this product. Note that `4` is *not* in the
+  set — it is admitted only because the engine happens to produce it.
+
+The percentage form (`x × 100`) is added **only for values whose magnitude is at most 1**.
+Scaling every number would admit `2599` for a `25.99` unit cost and widen the allow-set
+until it stopped rejecting anything. `allowed_count` is reported on every run so the
+allow-set's size travels with the pass-rate it produced.
+
+A false failure costs a retry and, at worst, a withheld narrative with the deterministic
+table still on screen. A false pass shows an unverified figure to a business owner as
+though the engine had produced it. The checker is biased towards failing.

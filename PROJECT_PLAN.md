@@ -8,7 +8,7 @@
 > review, and all written chapters are the author's own work and live outside this
 > repository. Nothing here produces prose deliverables.
 >
-> **Last updated:** 2026-12-09 · **Current phase:** P4 — Groundedness + fail-closed
+> **Last updated:** 2026-12-09 · **Current phase:** P5 — Evaluation harness
 
 ---
 
@@ -72,11 +72,17 @@ Dates are targets. Fill in **Actual** when a phase's acceptance test passes.
 | [x] | **P2** All four methods + charts | Dec 17–23 | 2026-12-08 | UI shows a 4-row comparison table and a price-vs-competitors chart; ≥20 pricing tests |
 | | *Holiday break* | Dec 24–28 | | |
 | [x] | **P3** LLM slice | Dec 29–Jan 2 | 2026-12-09 ¹ | Product selection returns a rendered structured recommendation; `test_service.py` passes **offline** |
-| [ ] | **P4** Groundedness + fail-closed | Jan 5–8 | | A tampered response with an invented price is caught, banner shown, retry tested; `llm_runs` populated |
+| [x] | **P4** Groundedness + fail-closed | Jan 5–8 | 2026-12-09 | A tampered response with an invented price is caught, banner shown, retry tested; `llm_runs` populated |
 | [ ] | **P5** Evaluation harness | Jan 9–14 | | `run_eval.py` writes a CSV with latency, tokens, USD cost, groundedness per case; saves 3 figures |
 | [ ] | **P6** Hardening + Postgres + usability | Jan 15–20 | | `DATABASE_URL` is the only change needed for Postgres; README reproduces from clean clone; 5 testers complete a task list |
 
-¹ **P3 is code-complete but only half-accepted.** Everything offline passes. The live
+¹ **P3 and P4 are code-complete; only their live halves are unaccepted.** P4's own
+acceptance test — a tampered response producing the withheld banner — now runs in the
+suite (`test_a_withheld_narrative_renders_the_banner_and_keeps_the_engine_table`), so the
+mechanism is demonstrated without a key. What is still unverified is a *real* model
+response flowing through it.
+
+**P3 is code-complete but only half-accepted.** Everything offline passes. The live
 half of the acceptance test — a real recommendation rendering in the UI — cannot run until
 `ANTHROPIC_API_KEY` is set. The code path is built, typed and exercised against `FakeLLM`;
 only the network call is unverified. Re-run `uv run python -m pricing_dss.llm` once the key
@@ -106,46 +112,42 @@ exists and is reproducible, not to write about it.
 
 ## 3. Current Phase
 
-### P4 — Groundedness + fail-closed (Jan 5 – 8)
+### P5 — Evaluation harness (Jan 9 – 14)
 
-**Goal:** every number in the model's prose is verified against engine output, not just
-the price it selected. This is the phase that produces the thesis's headline mechanism.
+**Goal:** turn the system into numbers. This is the phase that produces O6: the evidence
+the author writes the evaluation chapter from.
 
-P3 already built the fail-closed machinery — retry once with feedback, then withhold the
-narrative and log the attempt. P4 widens *what* is checked from one number to all of them.
-`service.verify_selection` is the seam: `groundedness.check` replaces it.
+Everything needed is already logged per run. `llm_runs` carries model, tokens, latency,
+groundedness outcome and retry count for every call, so the harness aggregates rather
+than measures.
 
-- [ ] `groundedness.py` — build the allow-set from every `PriceResult.recommended_price`,
-      every value in `PriceResult.inputs`, and `ProductFacts`; add roundings at 0/1/2 dp
-      and the percentage form (`x × 100`) so "35%" matches `markup_pct=0.35`
-- [ ] `groundedness.py` — extract candidate numbers from `justification` + `risks` with a
-      regex that handles thousands separators; union with `cited_numbers`
-- [ ] `groundedness.py` — flag unsupported numbers at 1% relative tolerance, after removing
-      a documented `SAFE_LITERALS = {0, 1, 2, 3, 100}` of rhetorical integers
-- [ ] `groundedness.py` — return `GroundednessReport(passed, unsupported, allowed_count)`
-- [ ] `service.py` — swap `verify_selection` for the groundedness check; keep the retry,
-      the withheld banner and the `llm_runs` write exactly as they are
-- [ ] `tests/test_groundedness.py` — table-driven: supported, invented, percentage-form,
-      comma-formatted, safe-literal, and a number that is close but outside tolerance
-- [ ] Verify the engine-tamper demo by hand: a recorded response with an invented price
-      must produce the red banner (README checklist, last item)
+- [ ] `evaluation/eval_cases.json` — ~15 scenarios spanning categories, thin vs thick
+      history, products that trip the circularity warning, and the margin sweep
+- [ ] `evaluation/run_eval.py` — run each case, write one CSV row per case: product,
+      params, selected method, price, groundedness pass, `allowed_count`, retries,
+      tokens, latency, USD cost
+- [ ] USD cost from the token counts and the `MODEL_ID` rate (Haiku 4.5 $1/$5 per MTok)
+- [ ] Margin sensitivity: re-run at `assumed_margin ∈ {0.25, 0.35, 0.45}` and report how
+      far the recommended price and the selected method move (§5, Assumption 1)
+- [ ] Three figures via `charts.py`, written to `evaluation/results/`
+- [ ] Print aggregates: groundedness pass-rate, mean retries, mean latency, cost per
+      recommendation
+- [ ] Commit the CSVs — they are the thesis evidence and must be reproducible
 
 **Acceptance test**
 
 ```powershell
-uv run pytest                  # test_groundedness.py green, table-driven
-uv run streamlit run app.py    # a tampered response shows "narrative withheld"
+uv run python evaluation/run_eval.py   # CSV + 3 figures + printed aggregates
 ```
 
-`PriceResult.inputs` is load-bearing here: the allow-set is built from it, so any number
-that fed a formula but was left out of `inputs` becomes a false groundedness failure. That
-is why every method already records all of its inputs.
+**This is the first phase that genuinely needs `ANTHROPIC_API_KEY`.** P3 and P4 were
+buildable offline; an evaluation harness with no real calls measures nothing. Roughly 15
+cases plus a 3-point margin sweep is ~45 calls; at Haiku rates and ~1.5k prompt tokens a
+call that is a few cents in total, so cost is not the obstacle — only the key is.
 
-**Carried-over blocker:** `ANTHROPIC_API_KEY` is still unset. P4 is fully testable offline —
-groundedness is pure string and number work — so this does not block the phase. It blocks
-only the live demonstrations in P3's and P4's acceptance tests.
-
----
+Before writing the harness, re-read the groundedness tolerances in §5 Assumption 8. The
+pass-rate is meaningless without them stated alongside, and `allowed_count` belongs in
+the CSV for the same reason.
 
 ## 4. Decision Log
 
@@ -180,6 +182,12 @@ One line per decision, dated. Never delete an entry — supersede it.
 | 2026-12-09 | **Abstraction logged:** a `Recommender` `Protocol` in `service.py` | Required by two rules that would otherwise conflict: CLAUDE.md demands a type annotation on every signature, and the plan demands a *duck-typed* `FakeLLM` with no mocking framework. A `Protocol` is structural typing — it satisfies mypy with zero runtime effect and nothing inherits from it. The alternative, an ABC, would force `FakeLLM` to subclass production code |
 | 2026-12-09 | The model call sits behind a button, with its result in `st.session_state` | Streamlit reruns the entire script on every widget interaction. An inline call would bill one API request per slider nudge. The stored report is discarded whenever the product or any parameter changes, so a narrative can never describe inputs other than the ones on screen |
 | 2026-12-09 | `llm_runs.created_at` changed to `DateTime(timezone=True)` | The table had never been written to, so there was no data to migrate. Naive timestamps would be silently reinterpreted as local time by the P6 PostgreSQL swap |
+| 2026-12-09 | **Both checks run, rather than groundedness replacing `verify_selection`** (the P4 checklist said "swap") | Neither subsumes the other. Groundedness asks whether a number came from the engine; `verify_selection` asks whether the price is the price *of the method the model named*. A response claiming `method=cost_plus, price=39.24` cites a real engine number — the competitor price — so groundedness passes it and only the selection check catches the mismatch. Pinned by `test_a_price_belonging_to_a_different_method_is_rejected` |
+| 2026-12-09 | **The engine computes `vs_current_pct`; the model cites it rather than deriving it** | "About 10.6% below your current price" is the most natural sentence a pricing adviser writes, and the comparison table already shows that figure — but it lived only in `app.py`, so groundedness would have flagged the model's most useful phrasing as an invention. The alternative, letting the model work it out, is exactly the arithmetic hard rule 1 forbids. Moving the number into `EngineOutput` keeps the rule intact and lets the narrative speak normally |
+| 2026-12-09 | Percentage form (`x × 100`) admitted **only for values of magnitude ≤ 1** | Blanket scaling would admit `2599` for a `25.99` unit cost and `3970` for a `3.97` score. The allow-set has to stay small enough to reject things; `allowed_count` is reported per run so its size travels with the pass-rate |
+| 2026-12-09 | The magnitude of a negative engine figure is admitted alongside the signed value | Prose carries the sign in words. Demanding the minus sign would flag "10.6% below the current price" for a `-10.57` delta. The accepted cost is that direction is not verified — recorded as Assumption 8 and asserted by a test so it cannot quietly become an overclaim |
+| 2026-12-09 | `Decimal` rather than `float` throughout `groundedness.py` | The allow-set is built by rounding, and binary floats make `35.09` round to something that is not quite `35.09`. A caught consequence: `Decimal("16.0")` and `Decimal("16")` are equal and hash alike, so a set keeps only the first form — string-based assertions on the allow-set test insertion order, not behaviour, and were rewritten to compare numerically |
+| 2026-12-09 | P4's acceptance moved from a manual tamper demo into the suite | The checklist called for checking the withheld banner by hand. `AppTest` can inject a report through `session_state`, so the banner, the named bad figure and the surviving engine table are now asserted on every run instead of depending on someone remembering to look |
 | 2026-12-09 | `tests/__init__.py` added | `test_service.py` imports `FakeLLM` from `conftest.py`, which CLAUDE.md pins as its location. Without the package marker mypy resolved the same file as both `conftest` and `tests.conftest` and refused to check anything. Making `tests` a package was mypy's own suggested fix and leaves pytest collection unchanged |
 | 2026-12-08 | `ruff format` added to the standing commands and the phase ritual | It was absent, so formatting drifted unnoticed until an audit caught it. Four checks now run before every commit |
 | 2026-12-08 | `queries.py` ships focused readers, not the planned `get_facts()` bundle | Built `list_products`, `get_product`, `get_sales_history`, `get_cost`, `get_latest_competitor_prices` — the functions P1's UI actually calls. A combined facts bundle has no consumer until the engine and LLM layers exist, so it waits for P2/P3 rather than being guessed at now |
@@ -330,6 +338,23 @@ rather than silently:
 
 This matters because a demand index computed from 2 points is noise wearing the costume of a
 signal. Reporting the window length turns a hidden weakness into a stated limitation.
+
+### Assumption 8 — groundedness verifies numeric provenance, not meaning *(added in P4)*
+
+The checker answers one question: did this number come from the engine? It does **not**
+check direction (a `-10.57` delta is admitted as `10.6` too, because prose carries the
+sign in words, so "10.6% above" passes where the engine means below), it does **not**
+check that the reasoning is sound, and it has nothing to say about a claim containing no
+digits.
+
+Tolerances, documented rather than tuned away: 1% relative with a one-cent floor, explicit
+roundings at 0/1/2 dp, the percentage form only for magnitudes ≤ 1, and
+`SAFE_LITERALS = {0, 1, 2, 3, 100}` for rhetorical integers. `allowed_count` ships with
+every run so the allow-set's size can be read alongside the pass-rate it produced.
+
+The bias is deliberate: a false failure costs a retry and at worst a withheld narrative
+with the deterministic table still showing, while a false pass presents an unverified
+figure as though the engine produced it. Full detail in `data/ASSUMPTIONS.md` §8.
 
 ### Assumption 4 — the dataset is Brazilian e-commerce, not a European SME
 
@@ -527,6 +552,55 @@ the status board.
 **Metrics:** 93 tests — 90 pure-offline in **0.60s**, plus three `AppTest` cases taking the
 full run to 6.3s · ruff + format + mypy clean over 20 files · 25 new tests ·
 **0 LLM calls · $0.00 spent** · `llm_runs` rows after a full suite: 0.
+
+### P4 — Groundedness + fail-closed · 2026-12-09
+
+**Shipped.** `groundedness.py` and 28 table-driven tests. The allow-set is built from
+every `PriceResult.recommended_price`, every value in `PriceResult.inputs`, the
+`ProductFacts`, and the engine's `vs_current_pct` deltas; every number in the model's
+prose *and* in its self-declared `cited_numbers` is checked against it. `service.py` now
+runs both checks and withholds the narrative if either fails. The UI names the
+unverifiable figures and reports the allow-set size.
+
+**The check that P3 could not make.** The distinguishing case is a response carrying the
+engine's own price with an invented figure in the prose — `verify_selection` is satisfied
+by it, and only groundedness sees the `41.00`.
+`test_the_p3_selection_check_alone_would_let_the_tampered_response_through` asserts that
+directly, so the new tests cannot pass for the old reason.
+
+**Three deviations from the P4 checklist,** all in §4. Groundedness was meant to *replace*
+`verify_selection`; both run instead, because a response naming `cost_plus` while quoting
+the competitor price cites a genuine engine number and only the selection check catches
+it. The engine now computes `vs_current_pct` so the model can cite a percentage change
+instead of deriving one. And the acceptance test moved out of the manual checklist into
+`AppTest`, which can inject a report through `session_state`.
+
+**Two findings worth recording**
+
+1. **`Decimal("16.0") == Decimal("16")`, and they hash alike.** A set therefore keeps only
+   the form inserted first, so four allow-set tests asserting on `str()` were testing set
+   insertion order rather than what the checker accepts. The checker itself was correct —
+   it compares numerically throughout — but the tests were rewritten to compare the same
+   way. A string assertion about a numeric set is the wrong instrument.
+2. **A sound check would have flagged the system's most useful sentence.** The engine
+   computed "vs current" percentages only inside `app.py`, so a model writing "10.6% below
+   your current price" — the natural phrasing, and one the table already displays — would
+   have been treated as hallucinating. Fixing it by loosening the checker would have
+   gutted the thesis claim; fixing it by letting the model compute would have broken hard
+   rule 1. The number moved into the engine instead.
+
+**One limitation accepted and pinned, not hidden.** Admitting the magnitude of a signed
+figure means "10.6% above" passes where the engine means below. Direction is not verified.
+That is Assumption 8, and `test_the_checker_verifies_provenance_not_direction` asserts the
+limitation so it cannot drift into an overclaim.
+
+**Slipped:** nothing in P4. The live halves of P3 and P4 remain unaccepted for want of a key.
+
+**Metrics:** 129 tests — 125 pure-offline in **1.32s**, four `AppTest` cases taking the
+full run to ~20s · ruff + format + mypy clean over 22 files · 36 new tests ·
+**0 LLM calls · $0.00 spent** · `llm_runs` rows after a full suite: 0 · groundedness
+allow-set on `bed1` at default parameters: **66 figures**, with `vs_current_pct` of
+`{cost_plus: -10.58, competitor_based: 0.0, value_based: 0.13, dynamic: -2.37}`.
 
 ---
 

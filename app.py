@@ -191,6 +191,11 @@ def render_recommendation(report: Report) -> None:
             "The model could not justify a price using only engine numbers, so its "
             "explanation is not shown. The deterministic table above is unaffected."
         )
+        if report.groundedness is not None and report.groundedness.unsupported:
+            st.caption(
+                "Unverifiable figures: "
+                + ", ".join(f"{v:g}" for v in report.groundedness.unsupported)
+            )
         return
 
     rec = report.recommendation
@@ -213,10 +218,15 @@ def render_recommendation(report: Report) -> None:
             "(data/ASSUMPTIONS.md #1)."
         )
 
+    verified = (
+        f"every number verified against {report.groundedness.allowed_count} engine figures"
+        if report.groundedness is not None
+        else "unverified"
+    )
     st.caption(
         f"{report.model_id} / {report.attempts} attempt(s) / "
         f"{report.prompt_tokens} in + {report.completion_tokens} out tokens / "
-        f"{report.latency_ms} ms / every cited number verified against the engine"
+        f"{report.latency_ms} ms / {verified}"
     )
 
 

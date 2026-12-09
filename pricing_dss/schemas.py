@@ -35,6 +35,10 @@ class EngineOutput(BaseModel):
 
     facts: ProductFacts
     results: list[PriceResult]
+    # Percentage change from the current price, per method. The engine owns this number
+    # because the model is forbidden to compute it, and the comparison table already
+    # shows it. Keyed by method name.
+    vs_current_pct: dict[Method, float] = {}
 
     def price_for(self, method: str) -> float | None:
         for result in self.results:
