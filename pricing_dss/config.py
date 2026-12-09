@@ -12,8 +12,17 @@ DATA_DIR = PROJECT_ROOT / "data"
 RAW_CSV = DATA_DIR / "raw" / "retail_price.csv"
 
 DATABASE_URL = os.getenv("DATABASE_URL", f"sqlite:///{DATA_DIR / 'pricing.db'}")
-MODEL_ID = os.getenv("MODEL_ID", "claude-opus-5")
+MODEL_ID = os.getenv("MODEL_ID", "claude-haiku-4-5")
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
+
+# One attempt plus at most one corrective retry. A hard ceiling rather than a loop:
+# a model that cannot cite engine numbers twice will not manage it on a third try, and
+# an unbounded retry would bill for the privilege.
+MAX_LLM_CALLS_PER_REPORT = 2
+
+# Prices within this much of an engine figure count as the same number, so a model
+# restating 35.09 as 35.1 is not treated as an invention.
+PRICE_TOLERANCE = 0.01
 
 # Assumed gross margin used to derive a unit cost the dataset does not contain.
 # See data/ASSUMPTIONS.md. These are PLACEHOLDERS: every category currently carries the

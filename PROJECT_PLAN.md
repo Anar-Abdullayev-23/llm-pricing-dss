@@ -8,7 +8,7 @@
 > review, and all written chapters are the author's own work and live outside this
 > repository. Nothing here produces prose deliverables.
 >
-> **Last updated:** 2026-12-08 · **Current phase:** P3 — LLM slice
+> **Last updated:** 2026-12-09 · **Current phase:** P4 — Groundedness + fail-closed
 
 ---
 
@@ -71,10 +71,16 @@ Dates are targets. Fill in **Actual** when a phase's acceptance test passes.
 | [x] | **P1** Real data + product picker | Dec 11–16 | 2026-12-08 | Loader runs twice with identical row counts; UI dropdown of real products shows price history + cost-plus on proxy cost with a "proxy" badge |
 | [x] | **P2** All four methods + charts | Dec 17–23 | 2026-12-08 | UI shows a 4-row comparison table and a price-vs-competitors chart; ≥20 pricing tests |
 | | *Holiday break* | Dec 24–28 | | |
-| [ ] | **P3** LLM slice | Dec 29–Jan 2 | | Product selection returns a rendered structured recommendation; `test_service.py` passes **offline** |
+| [x] | **P3** LLM slice | Dec 29–Jan 2 | 2026-12-09 ¹ | Product selection returns a rendered structured recommendation; `test_service.py` passes **offline** |
 | [ ] | **P4** Groundedness + fail-closed | Jan 5–8 | | A tampered response with an invented price is caught, banner shown, retry tested; `llm_runs` populated |
 | [ ] | **P5** Evaluation harness | Jan 9–14 | | `run_eval.py` writes a CSV with latency, tokens, USD cost, groundedness per case; saves 3 figures |
 | [ ] | **P6** Hardening + Postgres + usability | Jan 15–20 | | `DATABASE_URL` is the only change needed for Postgres; README reproduces from clean clone; 5 testers complete a task list |
+
+¹ **P3 is code-complete but only half-accepted.** Everything offline passes. The live
+half of the acceptance test — a real recommendation rendering in the UI — cannot run until
+`ANTHROPIC_API_KEY` is set. The code path is built, typed and exercised against `FakeLLM`;
+only the network call is unverified. Re-run `uv run python -m pricing_dss.llm` once the key
+exists and record the result in §6.
 
 Software work ends at **P6 (Jan 20)**. The remaining time before the deadline is the
 author's, for writing — outside this repo.
@@ -100,38 +106,44 @@ exists and is reproducible, not to write about it.
 
 ## 3. Current Phase
 
-### P3 — LLM slice (Dec 29 – Jan 2)
+### P4 — Groundedness + fail-closed (Jan 5 – 8)
 
-**Goal:** Claude selects one of the four candidate prices and justifies it, without
-computing anything.
+**Goal:** every number in the model's prose is verified against engine output, not just
+the price it selected. This is the phase that produces the thesis's headline mechanism.
 
-- [ ] `schemas.py` — `EngineOutput` (the four `PriceResult`s + product facts) and
-      `Recommendation` (method, price, justification, risks, confidence, `cited_numbers`)
-- [ ] `llm.py` — the prompt constant plus
-      `ChatAnthropic(...).with_structured_output(Recommendation)` at temperature 0
-- [ ] `service.py` — orchestrator: product + params → report bundle; writes `llm_runs`
-- [ ] `config.py` — call cap so a runaway loop cannot spend money
-- [ ] `app.py` — render the recommendation beside the deterministic table
-- [ ] `tests/test_service.py` — orchestration **offline** via a duck-typed `FakeLLM`
-- [ ] `.env` — obtain and set `ANTHROPIC_API_KEY` (§7, still outstanding)
+P3 already built the fail-closed machinery — retry once with feedback, then withhold the
+narrative and log the attempt. P4 widens *what* is checked from one number to all of them.
+`service.verify_selection` is the seam: `groundedness.check` replaces it.
+
+- [ ] `groundedness.py` — build the allow-set from every `PriceResult.recommended_price`,
+      every value in `PriceResult.inputs`, and `ProductFacts`; add roundings at 0/1/2 dp
+      and the percentage form (`x × 100`) so "35%" matches `markup_pct=0.35`
+- [ ] `groundedness.py` — extract candidate numbers from `justification` + `risks` with a
+      regex that handles thousands separators; union with `cited_numbers`
+- [ ] `groundedness.py` — flag unsupported numbers at 1% relative tolerance, after removing
+      a documented `SAFE_LITERALS = {0, 1, 2, 3, 100}` of rhetorical integers
+- [ ] `groundedness.py` — return `GroundednessReport(passed, unsupported, allowed_count)`
+- [ ] `service.py` — swap `verify_selection` for the groundedness check; keep the retry,
+      the withheld banner and the `llm_runs` write exactly as they are
+- [ ] `tests/test_groundedness.py` — table-driven: supported, invented, percentage-form,
+      comma-formatted, safe-literal, and a number that is close but outside tolerance
+- [ ] Verify the engine-tamper demo by hand: a recorded response with an invented price
+      must produce the red banner (README checklist, last item)
 
 **Acceptance test**
 
 ```powershell
-uv run pytest                  # test_service.py green with no network access
-uv run streamlit run app.py    # a structured recommendation renders for a chosen product
+uv run pytest                  # test_groundedness.py green, table-driven
+uv run streamlit run app.py    # a tampered response shows "narrative withheld"
 ```
 
-**Load the `claude-api` skill before writing `llm.py`** for current model IDs, structured
-output and caching syntax. Model comes from `MODEL_ID` (default `claude-opus-5`), never
-hardcoded at a call site.
+`PriceResult.inputs` is load-bearing here: the allow-set is built from it, so any number
+that fed a formula but was left out of `inputs` becomes a false groundedness failure. That
+is why every method already records all of its inputs.
 
-The prompt must forbid arithmetic explicitly and require that every figure appear in
-`ENGINE_OUTPUT`. `cited_numbers` is what makes P4's check cheap — the model declares its
-own figures rather than the checker having to infer them from prose alone.
-
-**Blocker:** `ANTHROPIC_API_KEY` is not yet set. P3 can be built and tested offline against
-`FakeLLM` without it, but the live path cannot be exercised until the key exists.
+**Carried-over blocker:** `ANTHROPIC_API_KEY` is still unset. P4 is fully testable offline —
+groundedness is pure string and number work — so this does not block the phase. It blocks
+only the live demonstrations in P3's and P4's acceptance tests.
 
 ---
 
@@ -161,6 +173,14 @@ One line per decision, dated. Never delete an entry — supersede it.
 | 2026-12-08 | `width="stretch"` replaces `use_container_width=True` | Streamlit flags the latter for removal after 2025-12-31 — already past. Latent breakage on the next upgrade |
 | 2026-12-08 | Dropped `get_quantities()` from `queries.py` | `get_sales_history` already returns the rows, so a second query was dead weight once `app.py` extracted parallel typed lists |
 | 2026-12-08 | mypy widened from `pricing_dss` only to `pricing_dss` + `app.py` + `tests` | `app.py` was unchecked and had two real type errors. It is also where P1's `DetachedInstanceError` lived — the least-verified file in the project. Narrow type coverage was hiding defects in exactly the place they were occurring |
+| 2026-12-09 | **`langchain-anthropic` replaced by the native `anthropic` SDK** (supersedes the original plan's `ChatAnthropic(...).with_structured_output(...)`) | `llm_runs.prompt_tokens` / `completion_tokens` are the source of the O6 cost metrics. The native SDK exposes them as `response.usage.input_tokens` / `.output_tokens`; LangChain's `with_structured_output` discards usage unless called with `include_raw=True` and then requires digging through nested metadata. Also removes a whole dependency layer — `uv sync` uninstalled 17 transitive packages — which suits the beginner-friendliness constraint. `client.messages.parse(output_format=Recommendation)` returns a validated Pydantic object directly, which is all `with_structured_output` was chosen for |
+| 2026-12-09 | Default `MODEL_ID` changed from `claude-opus-5` to `claude-haiku-4-5` | Author's choice, on cost. The task is constrained — select one of four precomputed prices, write ≤120 words, restate the figures — and schema enforcement does the structural work, so model capability is not the binding constraint. Haiku is $1/$5 per MTok against Opus's $5/$25. Model choice remains an O6 variable: `MODEL_ID` is logged on every `llm_runs` row, so a final Haiku-vs-Opus comparison is a config change, not a code change |
+| 2026-12-09 | **No `temperature` is sent to the API** | The plan specified temperature 0. Sampling parameters are rejected outright (HTTP 400) by the Opus 5 / Sonnet 5 generation, so hardcoding `temperature=0` would break the moment `MODEL_ID` is pointed at a newer model — exactly the swap the design is built to allow. Determinism in this project is the engine's property, not the model's; the LLM only selects and explains |
+| 2026-12-09 | No prompt caching in `llm.py` | Considered and rejected rather than overlooked. The system prompt is a few hundred tokens, well below the minimum cacheable prefix, so a `cache_control` block would never fire. Revisit only if the prompt grows past ~2k tokens |
+| 2026-12-09 | **Abstraction logged:** a `Recommender` `Protocol` in `service.py` | Required by two rules that would otherwise conflict: CLAUDE.md demands a type annotation on every signature, and the plan demands a *duck-typed* `FakeLLM` with no mocking framework. A `Protocol` is structural typing — it satisfies mypy with zero runtime effect and nothing inherits from it. The alternative, an ABC, would force `FakeLLM` to subclass production code |
+| 2026-12-09 | The model call sits behind a button, with its result in `st.session_state` | Streamlit reruns the entire script on every widget interaction. An inline call would bill one API request per slider nudge. The stored report is discarded whenever the product or any parameter changes, so a narrative can never describe inputs other than the ones on screen |
+| 2026-12-09 | `llm_runs.created_at` changed to `DateTime(timezone=True)` | The table had never been written to, so there was no data to migrate. Naive timestamps would be silently reinterpreted as local time by the P6 PostgreSQL swap |
+| 2026-12-09 | `tests/__init__.py` added | `test_service.py` imports `FakeLLM` from `conftest.py`, which CLAUDE.md pins as its location. Without the package marker mypy resolved the same file as both `conftest` and `tests.conftest` and refused to check anything. Making `tests` a package was mypy's own suggested fix and leaves pytest collection unchanged |
 | 2026-12-08 | `ruff format` added to the standing commands and the phase ritual | It was absent, so formatting drifted unnoticed until an audit caught it. Four checks now run before every commit |
 | 2026-12-08 | `queries.py` ships focused readers, not the planned `get_facts()` bundle | Built `list_products`, `get_product`, `get_sales_history`, `get_cost`, `get_latest_competitor_prices` — the functions P1's UI actually calls. A combined facts bundle has no consumer until the engine and LLM layers exist, so it waits for P2/P3 rather than being guessed at now |
 
@@ -454,6 +474,60 @@ against a P3 that is blocked on an API key.
 **Metrics:** 68 tests, 2.58s · ruff + format + mypy clean over 14 files · 4 of 4 pricing
 methods · 0 LLM calls · $0.00 spent.
 
+### P3 — LLM slice · 2026-12-09
+
+**Shipped.** `schemas.py` (`ProductFacts`, `EngineOutput`, `Recommendation`, `LlmCall`),
+`llm.py` (prompt constants + the structured-output call + a live `__main__` smoke block),
+`service.py` (the orchestrator, the retry, the fail-closed path, the `llm_runs` write),
+the `config.py` call cap, and an `app.py` rewritten to collect parameters and render
+rather than compute. 25 new tests.
+
+`app.py` no longer computes anything. It reads widget values, hands a `PricingParams` to
+`service.build_engine_output`, and renders. The engine table is drawn *before* the model
+is consulted and never depends on it, which is what makes a withheld narrative, a missing
+key and an unreachable API all degrade to the same harmless state.
+
+**The fail-closed path is real and tested.** Four tests cover it: an invented price triggers
+exactly one retry; the retry is told which number failed and what the engine's own figure
+was; a second failure withholds the narrative and keeps the engine table; and the call cap
+is never exceeded. A fifth covers an API exception failing closed rather than propagating
+a stack trace into the UI.
+
+**Three decisions worth re-reading in §4,** because all three deviate from the original
+plan: the native `anthropic` SDK replaced `langchain-anthropic` (token counts are an O6
+metric and LangChain discards them), no `temperature` is sent (it is a 400 on Opus 5 /
+Sonnet 5 and would break the model swap the design exists to allow), and the default model
+is now Haiku 4.5.
+
+**Two defects found and fixed**
+
+1. **Tests were writing fabricated rows into `llm_runs`.** The first run of
+   `test_log_run_*` committed two rows with invented token counts into the development
+   database. `llm_runs` is the source of the thesis's cost and groundedness metrics, so
+   test rows would have contaminated a headline result. Fixed with a `rolled_back_session`
+   helper that never commits; verified by counting rows before and after a full suite run —
+   still 0. The database was rebuilt to discard the two rows already written.
+2. **`parsed_output` is not a model field.** Introspection showed `ParsedMessage` exposes
+   `id, container, content, diagnostics, model, role, stop_details, stop_reason, type,
+   usage` — no `parsed_output`. It is a `property` returning `Optional[T]`, which is why
+   `llm.py` checks for `None` before use. Writing this from memory would have produced
+   either a wrong attribute or a missing None-guard on the one line that cannot be
+   unit-tested.
+
+**Verified, not assumed.** `messages.parse`, its `output_format` parameter, the
+`parsed_output` property and the `usage.input_tokens` / `output_tokens` field names were
+all confirmed by introspecting the installed SDK rather than recalled. The Streamlit app
+was additionally started as a real server (HTTP 200, clean log), not just exercised through
+`AppTest`.
+
+**Slipped:** the live half of the acceptance test. Everything offline passes; a real
+recommendation has never been rendered because there is no API key. See the footnote on
+the status board.
+
+**Metrics:** 93 tests — 90 pure-offline in **0.60s**, plus three `AppTest` cases taking the
+full run to 6.3s · ruff + format + mypy clean over 20 files · 25 new tests ·
+**0 LLM calls · $0.00 spent** · `llm_runs` rows after a full suite: 0.
+
 ---
 
 ## 7. Open TODOs and Parked Items
@@ -464,7 +538,14 @@ methods · 0 LLM calls · $0.00 spent.
       (§5, Assumption 1) are a placeholder `0.35` across the board. Real per-category
       figures, with a citable source, would materially strengthen the sensitivity analysis.
       Until then the proxy is defensible but generic
-- [ ] Obtain an `ANTHROPIC_API_KEY` and put it in `.env` — needed before P3 starts Dec 29
+- [ ] **Obtain an `ANTHROPIC_API_KEY` and put it in `.env`.** No longer blocking progress —
+      P3 shipped offline and P4 is also fully testable offline — but it blocks the live
+      acceptance demos and every O6 metric (latency, tokens, USD per recommendation,
+      groundedness pass-rate), all of which need real calls. When the key arrives:
+      `copy .env.example .env`, fill it in, then `uv run python -m pricing_dss.llm` for a
+      one-call smoke test and record the output in §6.
+      **`FakeLLM` is not removed at that point** — CLAUDE.md hard rule 2 keeps the suite
+      offline permanently. The key adds the live path; it does not replace the fake one
 - [x] Dataset downloaded, profiled, and verified against the schema (§5)
 - [x] Git identity set **repo-local**: Anar Abdullayev &lt;anarabdullayev222@gmail.com&gt;
 - [x] Decided against a permanent `AppTest` UI test (§4)

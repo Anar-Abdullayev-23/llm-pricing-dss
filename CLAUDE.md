@@ -91,7 +91,11 @@ Always `uv run ...` — there is no activated virtualenv and no `python` on PATH
 - Default to no comments. Comment only a non-obvious *why*.
 - When writing the LLM layer, load the `claude-api` skill first for current model IDs,
   pricing, structured-output and caching syntax. Model comes from `MODEL_ID`
-  (default `claude-opus-5`), never hardcoded at a call site.
+  (default `claude-haiku-4-5`), never hardcoded at a call site.
+- The LLM client is the **native `anthropic` SDK**, not LangChain:
+  `client.messages.parse(output_format=Recommendation)`. Token counts feed `llm_runs`,
+  so never drop `response.usage`. Do not send `temperature` — it is rejected by the
+  Opus 5 / Sonnet 5 generation and would break the `MODEL_ID` swap.
 
 ## Testing
 
@@ -99,8 +103,14 @@ Test the pricing functions (hand-computed values + edge cases), the groundedness
 (table-driven), the loader (row counts, idempotency, no null costs), and `service.py`
 orchestration including the retry and fail-closed paths.
 
-Do not test the Streamlit UI (manual checklist in `README.md`), Plotly internals, or
-SQLAlchemy itself. Target ~40 offline tests running in under 2 seconds.
+Do not test the Streamlit UI beyond the narrow `tests/test_app_smoke.py` cases (the rest is
+a manual checklist in `README.md`), Plotly internals, or SQLAlchemy itself. The suite is
+~93 offline tests: 90 run in under a second, and the three `AppTest` cases account for the
+rest of the ~6s wall time. Keep it roughly there.
+
+Never let a test commit to `llm_runs`. It is the source of the thesis's cost and
+groundedness metrics, so fabricated rows corrupt a result. Use the `rolled_back_session`
+helper in `tests/test_service.py`.
 
 ## When stuck
 

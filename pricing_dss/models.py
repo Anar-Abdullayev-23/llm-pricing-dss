@@ -72,7 +72,9 @@ class LlmRun(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     product_id: Mapped[str] = mapped_column(String(64))
-    created_at: Mapped[datetime] = mapped_column(DateTime)
+    # timezone=True so the swap to PostgreSQL keeps the offset instead of silently
+    # reinterpreting these as local time.
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     model_id: Mapped[str] = mapped_column(String(64))
     prompt_tokens: Mapped[int]
     completion_tokens: Mapped[int]

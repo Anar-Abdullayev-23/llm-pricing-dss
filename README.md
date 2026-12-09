@@ -16,7 +16,7 @@ See [PROJECT_PLAN.md](PROJECT_PLAN.md) for the idea, phase plan, decisions and a
 ```powershell
 git clone <repo> ; cd THESIS
 uv sync                                  # 1. install Python 3.12 + dependencies
-copy .env.example .env                   # 2. add your ANTHROPIC_API_KEY  (needed from P3)
+copy .env.example .env                   # 2. add your ANTHROPIC_API_KEY  (optional, see below)
 uv run python -m pricing_dss.load_data   # 3. build the database from the CSV  (P1+)
 uv run pytest                            # 4. run the offline test suite
 uv run streamlit run app.py              # 5. open the DSS
@@ -24,6 +24,13 @@ uv run streamlit run app.py              # 5. open the DSS
 
 `uv` manages the Python version and the virtualenv; there is nothing to activate. Install it
 from <https://docs.astral.sh/uv/> if it is missing.
+
+**The API key is optional.** Without it the deterministic engine, all four methods, both
+charts and the full test suite work unchanged; only the "Ask the model" button is inert,
+and it says so. The test suite never calls the network under any configuration — it uses
+the `FakeLLM` in `tests/conftest.py`, permanently, so results stay reproducible and free.
+With a key set, `uv run python -m pricing_dss.llm` makes one real call and prints the
+recommendation, tokens and latency.
 
 ## Manual UI checklist
 
@@ -39,8 +46,15 @@ The test suite deliberately does not cover the Streamlit layer. Walk this instea
 - [ ] On `bed1`, the competitor method is marked low confidence with a circularity warning
 - [ ] Overriding two or more competitor prices moves the competitor recommendation
 - [ ] The charts stay legible in both light and dark theme
-- [ ] The recommendation names one of the four methods and cites only engine numbers *(P3+)*
-- [ ] A response containing an invented number shows the "narrative withheld" banner *(P4+)*
+- [ ] With no `ANTHROPIC_API_KEY` set, "Ask the model to recommend one" shows a warning and
+      leaves every chart and the comparison table intact
+- [ ] With a key set, the recommendation names one of the four methods, and its price is
+      one of the four prices in the table *(P3+)*
+- [ ] Changing any slider after a recommendation clears it, rather than leaving a narrative
+      that describes the old numbers *(P3+)*
+- [ ] On a proxy-cost product the recommendation carries the "derived proxy" caption *(P3+)*
+- [ ] A response containing an invented number shows the "narrative withheld" banner, and
+      the comparison table is still shown below it *(P4+)*
 
 ## Data
 
