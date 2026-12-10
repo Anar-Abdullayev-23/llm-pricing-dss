@@ -25,6 +25,13 @@ uv run streamlit run app.py              # 5. open the DSS
 `uv` manages the Python version and the virtualenv; there is nothing to activate. Install it
 from <https://docs.astral.sh/uv/> if it is missing.
 
+**Verified from a clean clone on 2026-12-10**: all five steps above, plus
+`uv run python -m evaluation.run_eval --offline`, run without edits on a machine with no
+`.env` and no database. The first `uv run pytest` on a cold cache takes about a minute —
+mostly importing Streamlit for the four UI tests. Subsequent runs take about ten seconds.
+Running the loader twice gives identical row counts (52 / 676 / 2028 / 52), which is the
+idempotency check.
+
 **The API key is optional.** Without it the deterministic engine, all four methods, both
 charts and the full test suite work unchanged; only the "Ask the model" button is inert,
 and it says so. The test suite never calls the network under any configuration — it uses

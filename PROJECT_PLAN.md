@@ -124,10 +124,21 @@ exists and is reproducible, not to write about it.
 **Goal:** make the artefact survive a clean clone, a different database, and someone who
 did not build it.
 
-- [ ] Verify `DATABASE_URL` is genuinely the only change needed for PostgreSQL —
-      dialect-neutral SQL throughout, no SQLite-specific functions
-- [ ] Reproduce from a clean clone against the README, start to finish, and fix whatever
-      the README leaves out
+- [x] **Dialect-neutrality proved in code** (2026-12-10) — `tests/test_postgres_ready.py`
+      compiles every table definition and every statement the application issues against
+      SQLAlchemy's PostgreSQL dialect, and asserts no SQLite-only function appears. An
+      audit found no raw SQL anywhere: the loader writes through `to_sql` on the shared
+      engine, and every read goes through `queries.py`. The timezone-aware `llm_runs`
+      timestamp is asserted specifically, since a naive one would be silently
+      reinterpreted by the swap
+- [ ] **Run against a real PostgreSQL instance.** The remaining half, and the only part
+      a compile check cannot cover: that the server accepts the connection, the data
+      loads, and the results match. Needs PostgreSQL installed, which it is not
+- [x] **Reproduce from a clean clone** (2026-12-10) — cloned to a fresh directory with no
+      `.env` and no database: `uv sync`, loader twice with identical counts, 170 tests
+      green, the offline evaluation reproducing identical figures, and Streamlit serving
+      HTTP 200 with a clean log. The README needed one addition: a cold first `pytest`
+      takes about a minute against ten seconds warm, which otherwise reads as a hang
 - [ ] Five testers complete a short task list plus a SUS-lite questionnaire
 - [ ] Re-run the end-to-end acceptance (below) after the swap
 
@@ -619,6 +630,35 @@ full run to ~20s · ruff + format + mypy clean over 22 files · 36 new tests ·
 **0 LLM calls · $0.00 spent** · `llm_runs` rows after a full suite: 0 · groundedness
 allow-set on `bed1` at default parameters: **66 figures**, with `vs_current_pct` of
 `{cost_plus: -10.58, competitor_based: 0.0, value_based: 0.13, dynamic: -2.37}`.
+
+### P6 (part) — Postgres readiness and the clean-clone check · 2026-12-10
+
+**Shipped:** `tests/test_postgres_ready.py`, 8 tests. SQLAlchemy can compile a statement
+against a dialect it is not connected to, so the whole read path is rendered as PostgreSQL
+and checked without a server: every `CREATE TABLE`, every query in `queries.py`, the
+orchestrator's full engine build captured through a `do_orm_execute` listener, and the
+`llm_runs` read the harness reports from. A separate audit found no raw SQL in the project
+at all.
+
+**What this does and does not settle.** It settles that nothing in the code is
+SQLite-shaped — the failure mode where the swap breaks on a column type or a function
+name, found on the day with no time left. It does not settle that a real server accepts
+the connection or that results match. That half still needs PostgreSQL installed.
+
+**Clean-clone reproduction passed**, with one README gap found: a cold `uv run pytest`
+takes about a minute, almost all of it importing Streamlit, where a warm run takes ten
+seconds. Someone reproducing the work would reasonably read that as a hang. Noted in the
+README with the measured numbers.
+
+**One result worth keeping:** the offline evaluation in the clone produced figures
+identical to the ones in the working copy — same method mix, same $0.0358 forecast. The
+harness is deterministic across machines, which is what makes a committed CSV evidence
+rather than a snapshot.
+
+**Metrics:** 178 tests — 174 offline, four `AppTest` · ruff + format + mypy clean over 28
+files · 8 new tests · **0 LLM calls · $0.00 spent**.
+
+---
 
 ### P5 — Evaluation harness · 2026-12-10
 
