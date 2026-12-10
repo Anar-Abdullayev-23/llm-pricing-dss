@@ -69,7 +69,9 @@ table definition and every statement the application issues against SQLAlchemy's
 PostgreSQL dialect — and the steps below prove it against a real server.
 
 ```powershell
-createdb -U postgres pricing_dss                 # once; it will ask for the password
+# The Windows installer does not put its tools on PATH; use the full path, or your own
+# version number in place of 18.
+& "C:\Program Files\PostgreSQL\18\bin\createdb.exe" -U postgres pricing_dss   # asks for the password
 # in .env, comment out the SQLite line and uncomment the postgresql+psycopg one
 uv run python -m pricing_dss.load_data           # build the schema and load the CSV
 uv run python -m pricing_dss.load_data           # again: row counts must be identical
