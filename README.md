@@ -61,6 +61,26 @@ free. Those rows are labelled `mode=offline`, written to `evaluation/results/off
 and rolled back rather than committed: they prove the pipeline works, and they are not
 evidence about a model.
 
+## Running on PostgreSQL
+
+The database is a connection string, not a code path: `DATABASE_URL` is the only thing
+that changes. `tests/test_postgres_ready.py` proves this statically — it compiles every
+table definition and every statement the application issues against SQLAlchemy's
+PostgreSQL dialect — and the steps below prove it against a real server.
+
+```powershell
+createdb -U postgres pricing_dss                 # once; it will ask for the password
+# in .env, comment out the SQLite line and uncomment the postgresql+psycopg one
+uv run python -m pricing_dss.load_data           # build the schema and load the CSV
+uv run python -m pricing_dss.load_data           # again: row counts must be identical
+uv run pytest                                    # the whole suite, now against Postgres
+uv run streamlit run app.py
+```
+
+Nothing else changes — not the models, not the queries, not the loader. Switching back is
+the same edit in reverse. The driver (`psycopg`) is already a dependency, so no install
+step is needed either way.
+
 ## Manual UI checklist
 
 The test suite deliberately does not cover the Streamlit layer. Walk this instead:
