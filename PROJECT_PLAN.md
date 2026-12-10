@@ -721,7 +721,8 @@ uv run ruff format . ; uv run ruff check .     # format, then lint
 uv run mypy                                    # types over pricing_dss, app.py and tests
 uv run python -m pricing_dss.load_data         # rebuild DB from CSV (P1+, idempotent)
 uv run streamlit run app.py                    # the DSS itself
-uv run python evaluation/run_eval.py           # metrics CSV + figures (P5+)
+uv run python -m evaluation.run_eval           # metrics CSV + figures (P5+, costs money)
+uv run python -m evaluation.run_eval --offline # same, no API calls, no cost
 ```
 
 ### End-to-end acceptance — the demo script (after P5)
