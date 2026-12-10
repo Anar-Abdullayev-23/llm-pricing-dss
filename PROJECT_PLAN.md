@@ -74,7 +74,7 @@ Dates are targets. Fill in **Actual** when a phase's acceptance test passes.
 | [x] | **P3** LLM slice | Dec 29–Jan 2 | 2026-12-09 ¹ | Product selection returns a rendered structured recommendation; `test_service.py` passes **offline** |
 | [x] | **P4** Groundedness + fail-closed | Jan 5–8 | 2026-12-09 | A tampered response with an invented price is caught, banner shown, retry tested; `llm_runs` populated |
 | [x] | **P5** Evaluation harness | Jan 9–14 | 2026-12-10 ² | `run_eval.py` writes a CSV with latency, tokens, USD cost, groundedness per case; saves 3 figures |
-| [ ] | **P6** Hardening + Postgres + usability | Jan 15–20 | | `DATABASE_URL` is the only change needed for Postgres; README reproduces from clean clone; 5 testers complete a task list |
+| ~ | **P6** Hardening + Postgres + usability | Jan 15–20 | | `DATABASE_URL` is the only change needed for Postgres ✔ (2026-12-10, verified live); README reproduces from clean clone ✔; 5 testers complete a task list — outstanding |
 
 ² **P5 is built and proven end to end offline; the live run is unspent.** Every part of
 the harness — cases, CSV, cost arithmetic, margin sweep, figures, aggregates — runs today
@@ -131,9 +131,12 @@ did not build it.
       engine, and every read goes through `queries.py`. The timezone-aware `llm_runs`
       timestamp is asserted specifically, since a naive one would be silently
       reinterpreted by the swap
-- [ ] **Run against a real PostgreSQL instance.** The remaining half, and the only part
-      a compile check cannot cover: that the server accepts the connection, the data
-      loads, and the results match. Needs PostgreSQL installed, which it is not
+- [x] **Run against a real PostgreSQL instance** (2026-12-10, PostgreSQL 18.4) — database
+      created, loader run twice with identical counts, all 182 tests green, the
+      evaluation harness producing figures identical to SQLite, and the app serving with
+      a clean log. Four live round-trip tests now run whenever `DATABASE_URL` points at
+      PostgreSQL and skip otherwise. **This found a real bug the compile check could not
+      — see the decision log and §6**
 - [x] **Reproduce from a clean clone** (2026-12-10) — cloned to a fresh directory with no
       `.env` and no database: `uv sync`, loader twice with identical counts, 170 tests
       green, the offline evaluation reproducing identical figures, and Streamlit serving
@@ -209,6 +212,9 @@ One line per decision, dated. Never delete an entry — supersede it.
 | 2026-12-09 | `Decimal` rather than `float` throughout `groundedness.py` | The allow-set is built by rounding, and binary floats make `35.09` round to something that is not quite `35.09`. A caught consequence: `Decimal("16.0")` and `Decimal("16")` are equal and hash alike, so a set keeps only the first form — string-based assertions on the allow-set test insertion order, not behaviour, and were rewritten to compare numerically |
 | 2026-12-09 | P4's acceptance moved from a manual tamper demo into the suite | The checklist called for checking the withheld banner by hand. `AppTest` can inject a report through `session_state`, so the banner, the named bad figure and the surviving engine table are now asserted on every run instead of depending on someone remembering to look |
 | 2026-12-09 | `tests/__init__.py` added | `test_service.py` imports `FakeLLM` from `conftest.py`, which CLAUDE.md pins as its location. Without the package marker mypy resolved the same file as both `conftest` and `tests.conftest` and refused to check anything. Making `tests` a package was mypy's own suggested fix and leaves pytest collection unchanged |
+| 2026-12-10 | **The loader passes the declared column types to pandas instead of letting it infer them** | A real PostgreSQL run found what the compile check could not. `costs.period` is null for every proxy row, so pandas typed the all-null column as text and emitted `%(period)s::VARCHAR` into a `DATE` column. SQLite accepted it; PostgreSQL rejected it outright. Passing `dtype=` from the model metadata fixes the whole class of inference bug, not just this column. Pinned by a live round-trip test |
+| 2026-12-10 | The loader writes all four tables in one transaction | Exposed by the same failure: `costs` broke after three tables had already been written, leaving a half-loaded database that still *looked* loaded. A single `engine.begin()` makes a failed load leave nothing behind |
+| 2026-12-10 | Live PostgreSQL tests skip unless `DATABASE_URL` points at PostgreSQL | They are the only tests that need a server, and the suite must stay runnable on a clean clone with nothing installed. On SQLite they skip and say why; on PostgreSQL they run and roll back. Every other test is dialect-agnostic and runs on both |
 | 2026-12-10 | `psycopg[binary]` added to the main dependencies, not an optional group | PostgreSQL is the shipping target, so the driver is not optional in the sense that matters. A dependency group would make the documented swap a two-step operation and reintroduce exactly the install friction `DATABASE_URL`-only is meant to avoid. The binary wheel is 2.8 MB and installs without a compiler |
 | 2026-12-10 | **Thesis figures are matplotlib, not Plotly** (the plan said "three figures via `charts.py`) | Plotly's static export needs Kaleido, which since v1 drives a headless Chrome. Neither Chrome nor a usable Edge binary is on this machine, and `plotly_get_chrome` would add a ~150 MB download to a clean clone — against the P6 goal. Matplotlib exports PNG with no browser. `charts.py` stays Plotly and stays in the app; `evaluation/figures.py` is static evidence only, and both use the same validated palette |
 | 2026-12-10 | The harness is three modules, not one (`harness.py`, `figures.py`, `run_eval.py`) | Logged because the beginner-friendliness constraint says to. `run_eval.py` is the CLI and the only part that touches the database or the network; `harness.py` is the pure half, which is why its arithmetic is unit-testable; `figures.py` is the only file importing matplotlib. One file would have made the testable core inseparable from the API call |
@@ -631,6 +637,37 @@ full run to ~20s · ruff + format + mypy clean over 22 files · 36 new tests ·
 **0 LLM calls · $0.00 spent** · `llm_runs` rows after a full suite: 0 · groundedness
 allow-set on `bed1` at default parameters: **66 figures**, with `vs_current_pct` of
 `{cost_plus: -10.58, competitor_based: 0.0, value_based: 0.13, dynamic: -2.37}`.
+
+### P6 (part) — the PostgreSQL swap, run for real · 2026-12-10
+
+**Done:** PostgreSQL 18.4, database `pricing_dss`, loader twice with identical counts
+(52 / 676 / 2028 / 52), **182 tests green**, the evaluation harness producing figures
+identical to SQLite, the app serving with a clean log. Then switched back to SQLite and
+re-ran everything: 178 passed, 4 live tests skipped. The swap works in both directions
+and `DATABASE_URL` really is the only thing that changes.
+
+**The bug a compile check could never have caught.** `costs.period` is null for every
+proxy row. pandas typed that all-null column as text and emitted
+`%(period)s::VARCHAR` into a `DATE` column — which SQLite accepts and PostgreSQL rejects.
+Every table definition and every query had already been verified against the PostgreSQL
+dialect that morning, and all of it passed, because the defect was not in the schema or
+the queries: it was in what pandas inferred at insert time. The fix passes the declared
+column types to `to_sql`, which closes the whole class rather than this instance.
+
+**A second defect the same failure exposed.** `costs` broke *after* three tables had
+already been written, leaving a database that looked loaded and was not. The four tables
+now load inside one transaction, so a failure leaves nothing behind.
+
+**What this means for the write-up.** The static check and the live run are not
+redundant, and it is worth saying so: one proves nothing in the code is SQLite-shaped,
+the other proves the data actually moves. The second found a defect in the first's blind
+spot — the ORM was never the problem, the dataframe was.
+
+**Metrics:** 182 tests — 178 dialect-agnostic, 4 live PostgreSQL (skipped on SQLite) ·
+ruff + format + mypy clean over 28 files · green on **both** databases · **0 LLM calls ·
+$0.00 spent**.
+
+---
 
 ### P6 (part) — Postgres readiness and the clean-clone check · 2026-12-10
 

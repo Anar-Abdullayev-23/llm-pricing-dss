@@ -6,10 +6,14 @@ Idempotent by construction: the schema is dropped and recreated on every run, so
 produce identical row counts. See data/ASSUMPTIONS.md for the cost proxy this builds.
 """
 
+from typing import Any
+
 import pandas as pd
+from sqlalchemy import Column
 
 from pricing_dss.config import RAW_CSV, margin_for
 from pricing_dss.database import engine, reset_schema
+from pricing_dss.models import Base
 
 COMPETITOR_SLOTS = (1, 2, 3)
 
@@ -98,6 +102,10 @@ def build_costs(df: pd.DataFrame, products: pd.DataFrame) -> pd.DataFrame:
     )
 
 
+def columns_of(table: str) -> list[Column[Any]]:
+    return list(Base.metadata.tables[table].columns)
+
+
 def main() -> None:
     df = read_raw()
 
@@ -107,14 +115,26 @@ def main() -> None:
     costs = build_costs(df, products)
 
     reset_schema()
-    for table, frame in (
+    tables = (
         ("products", products),
         ("sales_history", sales),
         ("competitor_prices", competitors),
         ("costs", costs),
-    ):
-        frame.to_sql(table, con=engine, if_exists="append", index=False)
-        print(f"{table:20} {len(frame):>6} rows")
+    )
+    # One transaction for all four, so a failure leaves no half-loaded database behind.
+    with engine.begin() as connection:
+        for table, frame in tables:
+            frame.to_sql(
+                table,
+                con=connection,
+                if_exists="append",
+                index=False,
+                # The declared column types, rather than what pandas infers from the
+                # values. An all-null column infers as text, which SQLite accepts into a
+                # DATE column and PostgreSQL rejects - `costs.period` did exactly that.
+                dtype={column.name: column.type for column in columns_of(table)},
+            )
+            print(f"{table:20} {len(frame):>6} rows")
 
     print(f"\nLoaded from {RAW_CSV.name}. Unit costs are derived proxies (cost_source=proxy_v1).")
 

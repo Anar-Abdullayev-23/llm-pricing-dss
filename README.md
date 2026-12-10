@@ -79,6 +79,13 @@ uv run pytest                                    # the whole suite, now against 
 uv run streamlit run app.py
 ```
 
+**Verified on PostgreSQL 18.4, 2026-12-10**: loader twice with identical counts, 182
+tests green, the evaluation harness producing figures identical to SQLite, and the app
+serving cleanly — then switched back to SQLite and re-verified. The four tests in
+`tests/test_postgres_ready.py` marked `live` run only when `DATABASE_URL` points at
+PostgreSQL and skip otherwise, so a clean clone with nothing installed still runs the
+whole suite.
+
 Nothing else changes — not the models, not the queries, not the loader. Switching back is
 the same edit in reverse. The driver (`psycopg`) is already a dependency, so no install
 step is needed either way.

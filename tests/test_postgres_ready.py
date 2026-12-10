@@ -16,6 +16,7 @@ prove is that nothing in the code is SQLite-shaped.
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import UTC, date, datetime
 
 import pytest
 from sqlalchemy import event, select
@@ -24,8 +25,9 @@ from sqlalchemy.orm import Session
 from sqlalchemy.schema import CreateTable
 from sqlalchemy.sql import ClauseElement
 
+from pricing_dss.config import DATABASE_URL
 from pricing_dss.database import get_session
-from pricing_dss.models import Base, LlmRun
+from pricing_dss.models import Base, CompetitorPrice, Cost, LlmRun, Product, SalesHistory
 from pricing_dss.queries import (
     get_cost,
     get_latest_competitor_prices,
@@ -146,3 +148,89 @@ def test_the_database_url_is_the_only_thing_that_would_change(
     finally:
         monkeypatch.delenv("DATABASE_URL", raising=False)
         importlib.reload(config)
+
+
+# --- against a real server ---------------------------------------------------------
+#
+# These run only when DATABASE_URL points at PostgreSQL, which is the point: they catch
+# what a compile check cannot. Every one of them rolls back.
+
+live = pytest.mark.skipif(
+    not DATABASE_URL.startswith("postgresql"),
+    reason="set DATABASE_URL to a PostgreSQL URL to run the live swap checks",
+)
+
+
+@contextmanager
+def rolled_back() -> Iterator[Session]:
+    with get_session() as session:
+        try:
+            yield session
+        finally:
+            session.rollback()
+
+
+@live
+def test_a_null_date_round_trips_through_postgresql() -> None:
+    """The regression that the compile check missed and a real server caught.
+
+    `costs.period` is null for every proxy row. pandas typed the all-null column as text,
+    which SQLite accepts into a DATE column and PostgreSQL rejects outright. The loader
+    now passes the declared column types instead of letting pandas infer them.
+    """
+    with rolled_back() as session:
+        session.add(
+            Cost(
+                product_id=PRODUCT,
+                period=None,
+                unit_cost=10.0,
+                cost_source="test_only",
+                assumed_margin=0.35,
+                freight_component=0.0,
+                notes="rolled back",
+            )
+        )
+        session.flush()
+        stored = session.scalars(select(Cost).where(Cost.cost_source == "test_only")).one()
+        assert stored.period is None
+
+
+@live
+def test_a_real_date_round_trips_as_a_date_not_a_string() -> None:
+    with rolled_back() as session:
+        row = session.scalars(select(SalesHistory).limit(1)).one()
+        assert isinstance(row.period, date), f"period came back as {type(row.period)}"
+
+
+@live
+def test_the_loader_left_the_expected_rows_in_postgresql() -> None:
+    """The counts the README promises, read back from the server itself."""
+    expected = {Product: 52, SalesHistory: 676, CompetitorPrice: 2028, Cost: 52}
+    with get_session() as session:
+        for model, count in expected.items():
+            assert len(list(session.scalars(select(model)))) == count, model.__name__
+
+
+@live
+def test_an_aware_timestamp_survives_the_round_trip() -> None:
+    """`llm_runs.created_at` dates every cost metric. A naive column would silently
+    reinterpret it as local time."""
+    with rolled_back() as session:
+        written = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+        session.add(
+            LlmRun(
+                product_id=PRODUCT,
+                created_at=written,
+                model_id="test_only",
+                prompt_tokens=1,
+                completion_tokens=1,
+                latency_ms=1,
+                groundedness_passed=True,
+                retry_count=0,
+                raw_json="{}",
+            )
+        )
+        session.flush()
+        stored = session.scalars(select(LlmRun).where(LlmRun.model_id == "test_only")).one()
+        assert stored.created_at.tzinfo is not None, "timezone was dropped"
+        assert stored.created_at == written
