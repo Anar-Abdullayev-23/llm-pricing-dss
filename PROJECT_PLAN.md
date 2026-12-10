@@ -8,7 +8,7 @@
 > review, and all written chapters are the author's own work and live outside this
 > repository. Nothing here produces prose deliverables.
 >
-> **Last updated:** 2026-12-09 · **Current phase:** P5 — Evaluation harness
+> **Last updated:** 2026-12-10 · **Current phase:** P6 — Hardening, Postgres, usability
 
 ---
 
@@ -73,8 +73,15 @@ Dates are targets. Fill in **Actual** when a phase's acceptance test passes.
 | | *Holiday break* | Dec 24–28 | | |
 | [x] | **P3** LLM slice | Dec 29–Jan 2 | 2026-12-09 ¹ | Product selection returns a rendered structured recommendation; `test_service.py` passes **offline** |
 | [x] | **P4** Groundedness + fail-closed | Jan 5–8 | 2026-12-09 | A tampered response with an invented price is caught, banner shown, retry tested; `llm_runs` populated |
-| [ ] | **P5** Evaluation harness | Jan 9–14 | | `run_eval.py` writes a CSV with latency, tokens, USD cost, groundedness per case; saves 3 figures |
+| [x] | **P5** Evaluation harness | Jan 9–14 | 2026-12-10 ² | `run_eval.py` writes a CSV with latency, tokens, USD cost, groundedness per case; saves 3 figures |
 | [ ] | **P6** Hardening + Postgres + usability | Jan 15–20 | | `DATABASE_URL` is the only change needed for Postgres; README reproduces from clean clone; 5 testers complete a task list |
+
+² **P5 is built and proven end to end offline; the live run is unspent.** Every part of
+the harness — cases, CSV, cost arithmetic, margin sweep, figures, aggregates — runs today
+under `--offline` and is unit-tested. What is missing is not code but measurement: the
+numbers in `evaluation/results/` will only mean something once a real model produces them.
+Running `uv run python -m evaluation.run_eval` with a key is the whole of the remaining
+work, and costs a few cents.
 
 ¹ **P3 and P4 are code-complete; only their live halves are unaccepted.** P4's own
 acceptance test — a tampered response producing the withheld banner — now runs in the
@@ -112,42 +119,44 @@ exists and is reproducible, not to write about it.
 
 ## 3. Current Phase
 
-### P5 — Evaluation harness (Jan 9 – 14)
+### P6 — Hardening, Postgres swap, usability (Jan 15 – 20)
 
-**Goal:** turn the system into numbers. This is the phase that produces O6: the evidence
-the author writes the evaluation chapter from.
+**Goal:** make the artefact survive a clean clone, a different database, and someone who
+did not build it.
 
-Everything needed is already logged per run. `llm_runs` carries model, tokens, latency,
-groundedness outcome and retry count for every call, so the harness aggregates rather
-than measures.
+- [ ] Verify `DATABASE_URL` is genuinely the only change needed for PostgreSQL —
+      dialect-neutral SQL throughout, no SQLite-specific functions
+- [ ] Reproduce from a clean clone against the README, start to finish, and fix whatever
+      the README leaves out
+- [ ] Five testers complete a short task list plus a SUS-lite questionnaire
+- [ ] Re-run the end-to-end acceptance (below) after the swap
 
-- [ ] `evaluation/eval_cases.json` — ~15 scenarios spanning categories, thin vs thick
-      history, products that trip the circularity warning, and the margin sweep
-- [ ] `evaluation/run_eval.py` — run each case, write one CSV row per case: product,
-      params, selected method, price, groundedness pass, `allowed_count`, retries,
-      tokens, latency, USD cost
-- [ ] USD cost from the token counts and the `MODEL_ID` rate (Haiku 4.5 $1/$5 per MTok)
-- [ ] Margin sensitivity: re-run at `assumed_margin ∈ {0.25, 0.35, 0.45}` and report how
-      far the recommended price and the selected method move (§5, Assumption 1)
-- [ ] Three figures via `charts.py`, written to `evaluation/results/`
-- [ ] Print aggregates: groundedness pass-rate, mean retries, mean latency, cost per
-      recommendation
-- [ ] Commit the CSVs — they are the thesis evidence and must be reproducible
-
-**Acceptance test**
+**Carried into P6 from P5 — the one thing a key unblocks**
 
 ```powershell
-uv run python evaluation/run_eval.py   # CSV + 3 figures + printed aggregates
+uv run python -m evaluation.run_eval     # ~46 calls, a few cents, writes the real evidence
 ```
 
-**This is the first phase that genuinely needs `ANTHROPIC_API_KEY`.** P3 and P4 were
-buildable offline; an evaluation harness with no real calls measures nothing. Roughly 15
-cases plus a 3-point margin sweep is ~45 calls; at Haiku rates and ~1.5k prompt tokens a
-call that is a few cents in total, so cost is not the obstacle — only the key is.
+Then commit `evaluation/results/*.csv` and the three PNGs. Those numbers — groundedness
+pass-rate, retries, latency, cost per recommendation, and how far a recommendation moves
+with the assumed margin — are O6. Everything that produces them is built and tested; only
+the measurement is outstanding.
 
-Before writing the harness, re-read the groundedness tolerances in §5 Assumption 8. The
-pass-rate is meaningless without them stated alongside, and `allowed_count` belongs in
-the CSV for the same reason.
+**Also open before the viva**
+
+- [ ] `CATEGORY_MARGINS` is a flat 0.35 placeholder across all nine categories (§5,
+      Assumption 1). Either source real figures or say plainly in the write-up that the
+      per-category structure is scaffolding.
+
+**End-to-end acceptance (the thesis demo)**
+
+1. Delete `data/pricing.db`, run the loader, confirm identical row counts on a second run.
+2. Launch the UI, pick a product, set a markup, request a recommendation.
+3. Confirm four prices, the competitor chart, a narrative citing only engine numbers, the
+   proxy-cost badge, and a new `llm_runs` row with latency and token counts.
+4. Tamper a recorded response to include an invented price; confirm the red "narrative
+   withheld" banner. *(Now also asserted in the suite.)*
+5. Point `DATABASE_URL` at PostgreSQL and confirm steps 1–4 pass unchanged.
 
 ## 4. Decision Log
 
@@ -189,6 +198,15 @@ One line per decision, dated. Never delete an entry — supersede it.
 | 2026-12-09 | `Decimal` rather than `float` throughout `groundedness.py` | The allow-set is built by rounding, and binary floats make `35.09` round to something that is not quite `35.09`. A caught consequence: `Decimal("16.0")` and `Decimal("16")` are equal and hash alike, so a set keeps only the first form — string-based assertions on the allow-set test insertion order, not behaviour, and were rewritten to compare numerically |
 | 2026-12-09 | P4's acceptance moved from a manual tamper demo into the suite | The checklist called for checking the withheld banner by hand. `AppTest` can inject a report through `session_state`, so the banner, the named bad figure and the surviving engine table are now asserted on every run instead of depending on someone remembering to look |
 | 2026-12-09 | `tests/__init__.py` added | `test_service.py` imports `FakeLLM` from `conftest.py`, which CLAUDE.md pins as its location. Without the package marker mypy resolved the same file as both `conftest` and `tests.conftest` and refused to check anything. Making `tests` a package was mypy's own suggested fix and leaves pytest collection unchanged |
+| 2026-12-10 | **Thesis figures are matplotlib, not Plotly** (the plan said "three figures via `charts.py`) | Plotly's static export needs Kaleido, which since v1 drives a headless Chrome. Neither Chrome nor a usable Edge binary is on this machine, and `plotly_get_chrome` would add a ~150 MB download to a clean clone — against the P6 goal. Matplotlib exports PNG with no browser. `charts.py` stays Plotly and stays in the app; `evaluation/figures.py` is static evidence only, and both use the same validated palette |
+| 2026-12-10 | The harness is three modules, not one (`harness.py`, `figures.py`, `run_eval.py`) | Logged because the beginner-friendliness constraint says to. `run_eval.py` is the CLI and the only part that touches the database or the network; `harness.py` is the pure half, which is why its arithmetic is unit-testable; `figures.py` is the only file importing matplotlib. One file would have made the testable core inseparable from the API call |
+| 2026-12-10 | `run_eval.py` runs as `python -m evaluation.run_eval`, not as a path | Running the file directly puts `evaluation/` on `sys.path` instead of the project root, so `import evaluation.figures` fails. `-m` matches how `pricing_dss.load_data` is already invoked |
+| 2026-12-10 | **`--offline` mode with a deterministic stand-in, kept permanently** | Not scaffolding for the missing key. The harness has arithmetic of its own — cost, pass-rate, the sweep — and a dry run is how it stays debuggable without spending money. Its rows carry `mode=offline`, go to a gitignored directory and are rolled back, so they can never be mistaken for a measurement. It lives in `evaluation/`, not `tests/`, because it is a tool, not a test double |
+| 2026-12-10 | The margin sweep overrides the unit cost at run time rather than rebuilding the database | The loader derives `unit_cost = median(price) × (1 − margin)`, so the median can be recovered from a stored cost and the formula re-applied. A rebuild per margin would mutate the shared database mid-run. The accepted cost is that swept rows are labelled `user_override` rather than `proxy_v1`; the CSV carries that column so the label travels with the number |
+| 2026-12-10 | A case with a hand-entered unit cost is excluded from the sweep | The margin assumption only moves the proxy. Sweeping a pinned cost would buy three identical rows with real tokens, and would read as evidence of insensitivity that is really just arithmetic |
+| 2026-12-10 | `PricingParams` gained `extra="forbid"` | The evaluation cases are JSON. A mistyped key silently fell back to the default, so a case would have run at parameters its own `probes` description contradicted — a quietly wrong row in the evidence. Caught by a test that expected the rejection before the model allowed it |
+| 2026-12-10 | A case that raises is skipped and reported rather than ending the run | In live mode the calls already made have been paid for. One unusable product should not discard the rest of the set; the run exits non-zero and names what is missing from the CSV |
+| 2026-12-10 | Cost rates live in `config.py` as `MODEL_PRICES_PER_MTOK`; an unlisted model yields `None`, not 0 | Cost is a reported result, so a missing rate must be visibly absent rather than silently free. Keeping the table beside `MODEL_ID` means swapping model stays a one-variable change, cost arithmetic included |
 | 2026-12-08 | `ruff format` added to the standing commands and the phase ritual | It was absent, so formatting drifted unnoticed until an audit caught it. Four checks now run before every commit |
 | 2026-12-08 | `queries.py` ships focused readers, not the planned `get_facts()` bundle | Built `list_products`, `get_product`, `get_sales_history`, `get_cost`, `get_latest_competitor_prices` — the functions P1's UI actually calls. A combined facts bundle has no consumer until the engine and LLM layers exist, so it waits for P2/P3 rather than being guessed at now |
 
@@ -601,6 +619,41 @@ full run to ~20s · ruff + format + mypy clean over 22 files · 36 new tests ·
 **0 LLM calls · $0.00 spent** · `llm_runs` rows after a full suite: 0 · groundedness
 allow-set on `bed1` at default parameters: **66 figures**, with `vs_current_pct` of
 `{cost_plus: -10.58, competitor_based: 0.0, value_based: 0.13, dynamic: -2.37}`.
+
+### P5 — Evaluation harness · 2026-12-10
+
+**Shipped:** `evaluation/` — 16 cases, a 35-column CSV per run, the 25/35/45% margin
+sweep, three PNG figures and the printed aggregates. 41 new tests.
+
+**The three deviations from the P5 checklist**, each logged in §4: figures are matplotlib
+rather than `charts.py` (no browser on this machine for Plotly's exporter); the harness is
+three modules rather than one, so its arithmetic can be unit-tested apart from the API
+call; and `run_eval.py` is invoked with `-m`, because running the file by path puts the
+wrong directory on `sys.path`.
+
+**Two defects the work surfaced**
+
+1. **A typo in a case file was silently a default.** `PricingParams` accepted unknown
+   keys, so `markupp_ct: 0.6` would have run at 0.35 while the case's own description
+   claimed otherwise — a wrong row in the evidence that nothing would have flagged.
+   `extra="forbid"` now makes it an error. The test was written before the fix and failed,
+   which is the only reason it is not still true.
+2. **One bad case would have ended a paid run.** `run_case` raising took the whole set
+   with it, discarding every call already billed. Failures are now reported and skipped,
+   and the exit code says so.
+
+**One thing deliberately not done:** the offline rows were not promoted to results. They
+describe a fixed rule, so a 100% pass-rate from them measures the stand-in, not the model.
+They live in a gitignored directory and the run prints that they are not evidence.
+
+**Slipped:** the live run. Everything that produces the numbers is built, tested and
+proven end to end offline; the numbers themselves wait on `ANTHROPIC_API_KEY`.
+
+**Metrics:** 170 tests — 166 offline in **3.3s**, four `AppTest` cases taking the full run
+to **10.4s** · ruff + format + mypy clean over 27 files · 41 new tests · **0 LLM calls ·
+$0.00 spent** · `llm_runs` rows after a full suite: 0 · offline dry run: 16 base rows +
+30 sweep rows, mean allow-set 64.2 figures, forecast cost at Haiku 4.5 rates
+**$0.036 for the full sweep** (estimated tokens, not a measurement).
 
 ---
 

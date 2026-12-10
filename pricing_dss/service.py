@@ -53,7 +53,10 @@ class Recommender(Protocol):
 
 
 class PricingParams(BaseModel):
-    model_config = ConfigDict(frozen=True)
+    # extra="forbid" so a mistyped key is an error rather than a silent default. The
+    # evaluation cases are JSON, where a typo would otherwise run a case at parameters
+    # its own description contradicts.
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
     markup_pct: float = 0.35
     position: Position = "match"

@@ -32,6 +32,28 @@ the `FakeLLM` in `tests/conftest.py`, permanently, so results stay reproducible 
 With a key set, `uv run python -m pricing_dss.llm` makes one real call and prints the
 recommendation, tokens and latency.
 
+## Evaluation evidence
+
+```powershell
+uv run python -m evaluation.run_eval --offline   # dry run: no API calls, no cost
+uv run python -m evaluation.run_eval             # the real run; needs ANTHROPIC_API_KEY
+```
+
+Sixteen scenarios in `evaluation/eval_cases.json` span the categories, thin and thick
+history, the circularity and below-cost warnings, a hand-entered unit cost and
+hand-entered competitor prices. Each runs once at the stored 35% margin and again at 25%
+and 45%, so the cost proxy's influence is reported rather than assumed.
+
+The run writes `eval_runs.csv`, `margin_sensitivity.csv` and three PNGs to
+`evaluation/results/`, and prints the aggregates: groundedness pass-rate, retries,
+latency, tokens and USD cost per recommendation. A live run is roughly 46 calls — a few
+cents at Haiku rates.
+
+`--offline` swaps the model for a fixed rule so the whole harness can be exercised for
+free. Those rows are labelled `mode=offline`, written to `evaluation/results/offline/`,
+and rolled back rather than committed: they prove the pipeline works, and they are not
+evidence about a model.
+
 ## Manual UI checklist
 
 The test suite deliberately does not cover the Streamlit layer. Walk this instead:

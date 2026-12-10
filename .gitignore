@@ -7,3 +7,6 @@ __pycache__/
 .env
 data/*.db
 ~$*.docx
+
+# Dry-run output from `run_eval.py --offline`. Not evidence - a fixed rule, not a model.
+evaluation/results/offline/

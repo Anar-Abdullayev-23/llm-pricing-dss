@@ -40,6 +40,29 @@ CATEGORY_MARGINS: dict[str, float] = {
     "watches_gifts": 0.35,
 }
 
+# USD per million tokens, (input, output). Published Anthropic rates, checked 2026-12-10.
+# Used only by the evaluation harness, to turn the token counts on every llm_runs row
+# into the cost-per-recommendation figure O6 asks for. A model missing from this table
+# yields no cost rather than a wrong one.
+MODEL_PRICES_PER_MTOK: dict[str, tuple[float, float]] = {
+    "claude-haiku-4-5": (1.00, 5.00),
+    "claude-haiku-5-5": (0.10, 0.50),
+    "claude-sonnet-5": (2.00, 10.00),
+    "claude-sonnet-5-5": (2.00, 10.00),
+    "claude-opus-5": (5.00, 25.00),
+    "claude-opus-5-5": (4.00, 20.00),
+}
+
+
+def cost_usd(model_id: str, prompt_tokens: int, completion_tokens: int) -> float | None:
+    """What one call cost, or None when the model's rate is not on file."""
+    rates = MODEL_PRICES_PER_MTOK.get(model_id)
+    if rates is None:
+        return None
+    input_rate, output_rate = rates
+    return (prompt_tokens * input_rate + completion_tokens * output_rate) / 1_000_000
+
+
 # Below this many periods a demand index is noise rather than signal (ASSUMPTIONS.md #5).
 MIN_PERIODS_FOR_DYNAMIC = 3
 

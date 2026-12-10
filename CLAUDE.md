@@ -58,6 +58,10 @@ app.py            Streamlit widgets in, recommendation and charts out
     groundedness.py   verifies every cited number against engine output
 ```
 
+`evaluation/` sits outside that path and is never imported by the app:
+`harness.py` (cases, rows, aggregates, the offline stand-in), `figures.py` (static PNGs),
+`run_eval.py` (CLI).
+
 Supporting: `config.py` (env vars, category margins), `models.py` (SQLAlchemy tables),
 `database.py` (engine, session), `load_data.py` (CSV -> DB ETL), `schemas.py` (Pydantic
 models for the LLM boundary), `charts.py` (Plotly figures).
@@ -71,7 +75,8 @@ uv run ruff format . ; uv run ruff check .     # format, then lint
 uv run mypy                                    # types over pricing_dss, app.py and tests
 uv run python -m pricing_dss.load_data         # rebuild DB from CSV (idempotent)
 uv run streamlit run app.py                    # the DSS itself
-uv run python evaluation/run_eval.py           # metrics CSV + figures
+uv run python -m evaluation.run_eval           # metrics CSV + figures (live, costs money)
+uv run python -m evaluation.run_eval --offline # same, no API calls, no cost
 ```
 
 Run all four checks before committing. `ruff format` is part of the set — skipping it lets
@@ -105,13 +110,22 @@ orchestration including the retry and fail-closed paths.
 
 Do not test the Streamlit UI beyond the narrow `tests/test_app_smoke.py` cases (the rest is
 a manual checklist in `README.md`), Plotly internals, or SQLAlchemy itself. The suite is
-~129 tests: 125 run offline in under 2 seconds, and the four `AppTest` cases account for
-the rest of the ~20s wall time. Keep it roughly there.
+~170 tests: the 166 non-`AppTest` ones run in about 3 seconds, and the four `AppTest`
+cases take the full run to about 10. Keep it roughly there.
 
 The groundedness allow-set is built from `PriceResult.inputs`, `ProductFacts` and
 `EngineOutput.vs_current_pct`. Compare numbers in it as `Decimal`, never as strings:
 `Decimal("16.0")` and `Decimal("16")` are equal and hash alike, so a set keeps only the
 form inserted first and a string assertion tests insertion order instead of behaviour.
+
+`run_eval.py --offline` is a dry run of the harness, not a measurement. Its rows carry
+`mode=offline`, go to `evaluation/results/offline/` (gitignored), and are rolled back
+rather than committed. Never promote them to evidence, and never let the two directories
+mix.
+
+Figures for the thesis are matplotlib PNGs in `evaluation/figures.py`, not Plotly:
+Plotly's image export needs a headless Chrome that is not installed here. `charts.py`
+stays Plotly and stays in-app. Both use the same palette.
 
 Never let a test commit to `llm_runs`. It is the source of the thesis's cost and
 groundedness metrics, so fabricated rows corrupt a result. Use the `rolled_back_session`

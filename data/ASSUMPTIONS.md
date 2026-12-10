@@ -67,6 +67,19 @@ in `PROJECT_PLAN.md` §7.
    recomputed at `assumed_margin ∈ {0.25, 0.35, 0.45}` — so the reader can see exactly how
    far conclusions move when the assumption moves.
 
+**How the sweep is actually run, and the one caveat it carries.** The sweep does not
+rebuild the database per margin. Because `unit_cost = median(price) × (1 − margin)`, the
+median can be recovered from a stored cost and the formula re-applied, so each swept run
+simply supplies the recomputed figure as a unit-cost override. The arithmetic is identical
+to a rebuild. The caveat is that a swept row is therefore labelled
+`cost_source = 'user_override'` rather than `'proxy_v1'` — the cost is still the proxy, at
+a different margin, and the prompt will describe it as a figure the user supplied rather
+than a derived estimate. The CSV carries `cost_source` on every row so the label travels
+with the number. The 35% column is the base pass itself, which is genuinely `proxy_v1`.
+
+A case that supplies its own unit cost is excluded from the sweep entirely: no margin
+assumption can move a cost that was entered by hand.
+
 ---
 
 ## 2. Value-based pricing uses perceived quality, not willingness to pay

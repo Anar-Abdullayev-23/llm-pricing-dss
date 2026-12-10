@@ -11,6 +11,7 @@ dependencies = [
     "plotly>=5.24",
     "anthropic>=2.18",
     "python-dotenv>=1.0",
+    "matplotlib>=3.11.2",
 ]
 
 [dependency-groups]
@@ -27,7 +28,7 @@ line-length = 100
 select = ["E", "F", "I", "UP", "B"]
 
 [tool.mypy]
-files = ["pricing_dss", "app.py", "tests"]
+files = ["pricing_dss", "app.py", "tests", "evaluation"]
 python_version = "3.12"
 ignore_missing_imports = true
 

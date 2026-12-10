@@ -1,0 +1,102 @@
+[
+  {
+    "id": "c01_circular_anchor",
+    "product_id": "bed1",
+    "probes": "Competitor anchor within 1% of our own price: the circularity warning, on a product with thick history.",
+    "params": {}
+  },
+  {
+    "id": "c02_thinnest_history",
+    "product_id": "bed5",
+    "probes": "Fewest periods in the dataset (5) and two methods priced below the cost floor.",
+    "params": {}
+  },
+  {
+    "id": "c03_long_history_premium",
+    "product_id": "health5",
+    "probes": "Longest history (20 periods) with a large floor breach, asked for a premium position.",
+    "params": { "position": "premium", "delta_pct": 0.08 }
+  },
+  {
+    "id": "c04_cheapest_product_undercut",
+    "product_id": "health9",
+    "probes": "Cheapest product in the set; dynamic price hits the lower clamp while undercutting the field.",
+    "params": { "position": "undercut", "delta_pct": 0.1 }
+  },
+  {
+    "id": "c05_most_expensive",
+    "product_id": "health2",
+    "probes": "Most expensive product; competitor and value prices sit far below the cost floor and dynamic clamps.",
+    "params": {}
+  },
+  {
+    "id": "c06_degenerate_competitors",
+    "product_id": "consoles1",
+    "probes": "Every competitor price equals our own, so the competitor method cannot distinguish us from the market.",
+    "params": { "position": "undercut" }
+  },
+  {
+    "id": "c07_three_warned_methods",
+    "product_id": "garden3",
+    "probes": "Three of the four methods carry a warning at once: two below cost, one clamped.",
+    "params": {}
+  },
+  {
+    "id": "c08_circular_with_premium",
+    "product_id": "computers4",
+    "probes": "Circular anchor combined with a premium position on a long-history product.",
+    "params": { "position": "premium" }
+  },
+  {
+    "id": "c09_below_average_quality",
+    "product_id": "watches7",
+    "probes": "Lowest review score against its competitors, so the value-based method discounts rather than premiums.",
+    "params": { "max_premium_pct": 0.25 }
+  },
+  {
+    "id": "c10_degenerate_and_clamped",
+    "product_id": "cool3",
+    "probes": "Degenerate competitor field plus a clamped dynamic price on only 7 periods of history.",
+    "params": {}
+  },
+  {
+    "id": "c11_high_markup",
+    "product_id": "perfumery2",
+    "probes": "Markup raised to 60%, pushing cost-plus well clear of the other three methods.",
+    "params": { "markup_pct": 0.6 }
+  },
+  {
+    "id": "c12_no_warnings",
+    "product_id": "furniture1",
+    "probes": "Clean baseline: no method carries a warning. High sensitivity makes the dynamic price move.",
+    "params": { "sensitivity": 0.4 }
+  },
+  {
+    "id": "c13_deep_floor_breach",
+    "product_id": "garden8",
+    "probes": "Competitor price is under half the cost floor, the sharpest cost conflict in the set.",
+    "params": {}
+  },
+  {
+    "id": "c14_user_cost_override",
+    "product_id": "computers5",
+    "probes": "Unit cost supplied by hand, so cost_source is user_override rather than the proxy.",
+    "params": { "unit_cost_override": 44.5 }
+  },
+  {
+    "id": "c15_top_quality_score",
+    "product_id": "health4",
+    "probes": "Highest review score in the set with the premium cap widened to 40%.",
+    "params": { "max_premium_pct": 0.4 }
+  },
+  {
+    "id": "c16_wide_competitor_spread",
+    "product_id": "bed2",
+    "probes": "Competitor prices supplied by hand with a wide spread, undercut by 10%.",
+    "params": {
+      "competitor_prices_override": [54.9, 74.0, 119.9],
+      "position": "undercut",
+      "delta_pct": 0.1
+    }
+  }
+]
